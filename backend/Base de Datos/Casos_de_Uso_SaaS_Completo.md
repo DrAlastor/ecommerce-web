@@ -1,111 +1,122 @@
 # Catálogo Integral de Casos de Uso — FashionStore SaaS Multi-Tenant
 **Metodología de Desarrollo:** ICONIX (UML 2.5 / Estándar OMG)  
-**Versión:** 3.0 (Arquitectura Enterprise SaaS & Business Intelligence)
+**Versión:** 4.0 (Arquitectura Enterprise SaaS, PWA Offline y 9 Módulos Funcionales)  
+**Fecha de Actualización:** Noviembre 2026  
 
 ---
 
 ## 1. Estructura Modular del Sistema
 
-El sistema se estructura en **6 Módulos de Dominio** para la gestión integral de cada tienda (tenant) y plataforma SaaS, con un total de **32 Casos de Uso nucleares**:
+El sistema se estructura en **9 Módulos de Dominio** para la gestión integral de cada tienda (tenant) y plataforma SaaS, con un total de **45 Casos de Uso nucleares**:
 
 ```
-FASHIONSTORE SAAS — ARQUITECTURA DE DOMINIO ICONIX
-├── Módulo 1: Usuarios y Seguridad (CU01 al CU10)
-├── Módulo 2: Catálogo, Proveedores y Recomendaciones (CU11 al CU15)
-├── Módulo 3: Sucursales e Inventario (CU16 al CU19)
-├── Módulo 4: Reservas de Prendas (CU20 al CU22)
-├── Módulo 5: Ventas y Facturación (CU23 al CU28)
-└── Módulo 6: Inteligencia de Negocios y Reportes (CU29 al CU32)
+FASHIONSTORE SAAS — ARQUITECTURA MODULAR ICONIX (45 CASOS DE USO)
+├── Módulo 0: SaaS y Multi-Tenant (CU01 al CU09)
+├── Módulo 1: Usuarios y Seguridad (CU10 al CU19)
+├── Módulo 2: Catálogo, Proveedores y Recomendaciones (CU20 al CU24)
+├── Módulo 3: Sucursales e Inventario (CU26 al CU29)
+├── Módulo 4: Reservas de Prendas (CU30 al CU32)
+├── Módulo 5: Ventas y Facturación (CU33 al CU38)
+├── Módulo 6: Experiencia Móvil Interactiva (CU39)
+├── Módulo 7: Inteligencia de Negocios y Reportes (CU40 al CU43)
+└── Módulo 8: Aplicación Web Progresiva y Operación Offline (CU44 al CU46)
 ```
 
-*(Nota: Las capacidades móviles interactivas de probador virtual corresponden a la aplicación móvil Expo / React Native y no forman parte del sistema web).*
+---
+
+## 2. Catálogo Oficial de Casos de Uso
+
+### Módulo 0 — SaaS y Multi-Tenant (CU01 al CU09)
+* **CU01 - Gestionar Sistema SaaS:** Parametrización maestra de la plataforma SaaS (monedas soportadas, endpoints globales, políticas de servicio y términos legales).
+* **CU02 - Gestionar Planes de Suscripción:** Definición, tarifación y características de los 5 planes oficiales (Plan Prueba, Plan Básico, Plan Premium, Plan Corporativo y Plan Empresarial).
+* **CU03 - Aprovisionar Tenant:** Creación automatizada del entorno del nuevo cliente empresarial: creación de la base de datos o esquema dedicado, inicialización de roles maestros y migración de catálogos base.
+* **CU04 - Gestionar Dashboard de Super Admin:** Consola ejecutiva global con métricas de MRR (Ingresos Recurrentes Mensuales), ARR, churn rate, número de empresas activas y uso agregado de recursos.
+* **CU05 - Gestionar Monitoreo de Tenant:** Supervisión en vivo de salud por empresa (conexiones concurrentes a PostgreSQL, consumo de almacenamiento en Azure Blob Storage y registros de telemetría de fallos).
+* **CU06 - Registrar Datos de Empresa:** Captura durante el alta de inquilino de la información corporativa: Razón Social, Nombre Comercial, Slug identificador (`dressly`, `urbanly`), NIT y país de operación.
+* **CU07 - Registrar Datos de Cliente:** Registro del primer contacto y representante de la empresa adquiriente para facturación periódica de la suscripción.
+* **CU08 - Gestionar Usuario Admin Tenant:** Creación de las credenciales raíz (correo corporativo y contraseña protegida con BCrypt) para el administrador general de la empresa registrada.
+* **CU09 - Gestionar Módulos y Funciones:** Asignación dinámica de casos de uso disponibles según el nivel de suscripción contratado (filtrado de módulos en tiempo real).
 
 ---
 
-## 2. Catálogo Oficial de Casos de Uso (CU01 - CU33)
-
-### Módulo 1 — Usuarios y Seguridad
-* **CU01 - Gestionar Acceso al Sistema**: Autenticación multi-tenant segura vía JWT con BCrypt, control de estado de cuenta y registro inmutable en bitácora.
-* **CU02 - Registrar y Gestionar Perfil de Cliente**: Auto-registro público de clientes en la tienda del tenant, gestión de preferencias de estilo y acumulación de puntos de fidelidad.
-* **CU03 - Gestionar Contraseña**: Recuperación y restablecimiento seguro mediante token hash temporal de un solo uso despachado por correo electrónico.
-* **CU04 - Gestionar Usuarios**: Administración centralizada de cuentas de usuario dentro del tenant (creación, activación, suspensión y cambio de roles).
-* **CU05 - Gestionar Roles y Permisos**: Matriz granular de control de acceso basada en roles (RBAC) con asignación de funciones operativas (Lectura / Edición).
-* **CU06 - Gestionar Empleados**: Registro de personal de planta, datos de contratación, CI, cargo y vinculación laboral a sucursales físicas.
-* **CU07 - Gestionar Empresas**: Configuración corporativa y legal del inquilino SaaS (Razón Social, Nombre Comercial, NIT, País, Moneda principal/secundaria, Logo y datos de contacto).
-* **CU08 - Personalizar Apariencia**: Parametrización visual de la vitrina digital del tenant (paleta de colores primario/secundario/acento, tipografías y banners promocionales).
-* **CU09 - Gestionar Backups y Restore**: Generación bajo demanda y programada de respaldos lógicos del esquema del tenant y restauración segura desde Azure Blob Storage (`fashionstorestorages`).
-* **CU10 - Consultar Bitácora**: Auditoría cronológica de eventos críticos del sistema (login, transferencias, cambios de precio y ajustes) con dirección IP, timestamp y usuario autor.
+### Módulo 1 — Usuarios y Seguridad (CU10 al CU19)
+* **CU10 - Gestionar Acceso al Sistema:** Autenticación por correo y contraseña con emisión de JSON Web Token (JWT) firmado, validación de estado de cuenta y registro de IP en bitácora.
+* **CU11 - Registrar y Gestionar Perfil de Cliente:** Auto-registro público de clientes finales en la tienda del tenant, gestión de datos personales, tallas predilectas y acumulación de puntos de fidelidad.
+* **CU12 - Gestionar Contraseña:** Flujo de autoservicio para restablecimiento de clave mediante token criptográfico hash de un solo uso con caducidad temporal enviado por email.
+* **CU13 - Gestionar Usuarios:** Catálogo administrativo de cuentas de usuarios dentro de la empresa (creación, edición de datos, reseteo de claves y suspensión de acceso).
+* **CU14 - Gestionar Roles y Permisos:** Matriz granular RBAC (Role-Based Access Control) para asignar permisos de solo lectura o edición por caso de uso a cada perfil operativo.
+* **CU15 - Gestionar Empleados:** Administración del personal de la empresa (carnet de identidad, contrato, cargo, fecha de ingreso y asignación a una sucursal específica).
+* **CU16 - Gestionar Empresas:** Configuración corporativa y parametrización de cuentas bancarias receptoras de cobros QR por banco oficial boliviano (Banco Unión, BCP, Ganadero, BNB, etc.).
+* **CU17 - Personalizar Apariencia:** Configuración del tema visual de la vitrina digital (paleta cromática corporativa, logotipo en Azure Blob y tipografías).
+* **CU18 - Gestionar Backups y Restore:** Ejecución manual o programada de respaldos lógicos completos de la base de datos de la empresa y restauración controlada desde Azure Storage.
+* **CU19 - Consultar Bitácora:** Visualización de auditoría inmutable de eventos críticos (logins, modificaciones de stock, cierres de turno, cambios de precios) con trazabilidad de usuario y timestamp.
 
 ---
 
-### Módulo 2 — Catálogo, Proveedores y Recomendaciones
-* **CU11 - Consultar Catálogo de Productos**: Vitrina pública y administrativa con motor de búsqueda insensible a acentos y filtros combinados (categoría, temporada, género, talla, color, rebajas y rango de precio).
-* **CU12 - Consultar Detalle y Disponibilidad de Producto**: Ficha técnica completa de la prenda, carrusel de fotos en alta resolución en Azure Storage, selector interactivo de color/talla y stock en vivo por sucursal.
-* **CU13 - Gestionar Catálogo de Productos**: Mantenimiento administrativo de prendas, definición de precios base, generación automática de variantes por talla/color (SKU) y gestión de imágenes.
-* **CU14 - Gestionar Proveedores**: Directorio de proveedores, fabricantes textiles, catálogo de costos de referencia y órdenes de compra de reabastecimiento.
-* **CU15 - Obtener Recomendaciones de Prendas mediante IA**: Motor de recomendaciones personalizadas basado en similitud de atributos, compras previas e interacciones del cliente con prendas relacionadas.
+### Módulo 2 — Catálogo, Proveedores y Recomendaciones (CU20 al CU24)
+* **CU20 - Consultar Catálogo de Productos:** Exploración pública y administrativa del catálogo con búsqueda insensible a acentos y filtros combinados (categoría, temporada, género, talla, color y precio).
+* **CU21 - Consultar Detalle y Disponibilidad de Producto:** Ficha técnica de la prenda, fotografías en alta definición alojadas en Azure Storage, selector de talla/color y disponibilidad por sucursal física.
+* **CU22 - Gestionar Catálogo de Productos:** Alta, edición y discontinuación de prendas, asignación de precios base y generación automática de variantes (SKU) por combinación talla/color.
+* **CU23 - Gestionar Proveedores:** Directorio de fabricantes textiles, plazos de abastecimiento, listas de precios mayoristas y registro de contactos comerciales.
+* **CU24 - Obtener Recomendaciones de Prendas mediante IA:** Algoritmo que sugiere prendas complementarias o similares analizando interacciones previas del cliente y similitud semántica de atributos.
 
 ---
 
-### Módulo 3 — Sucursales e Inventario
-* **CU16 - Gestionar Ciudades y Sucursales**: Administración de la red de tiendas físicas de la empresa (dirección, teléfonos, horarios de atención y ciudad).
-* **CU17 - Consultar Sucursales**: Visualización pública de tiendas activas para el cliente con mapa, horarios de apertura/cierre y canales de atención directa.
-* **CU18 - Consultar Inventario**: Monitor multitienda en tiempo real del stock físico disponible, stock apartado por reservas y alertas visuales de quiebre de stock mínimo.
-* **CU19 - Gestionar Movimientos de Inventario**: Ejecución transaccional de ingresos de mercadería, egresos por merma/daño, ajustes por inventario físico y transferencias entre sucursales con trazabilidad de empleado responsable.
+### Módulo 3 — Sucursales e Inventario (CU26 al CU29)
+* **CU26 - Gestionar Ciudades y Sucursales:** Mantenimiento de sedes físicas (dirección exacta, ciudad, teléfono, geolocalización y capacidad operativa).
+* **CU27 - Consultar Sucursales:** Localizador de tiendas en vitrina digital con visualización de horarios, direcciones y números de contacto para clientes.
+* **CU28 - Consultar Inventario:** Monitor en tiempo real de existencias físicas por prenda, talla y sucursal, con desglose de unidades libres, unidades apartadas por reserva y alertas de quiebre de stock.
+* **CU29 - Gestionar Movimientos de Inventario:** Registro auditable de entradas por compra a proveedor, salidas por merma/falla, transferencias entre sucursales y ajustes por recuento físico.
 
 ---
 
-### Módulo 4 — Reservas de Prendas
-* **CU20 - Realizar Reserva de Prendas**: Bloqueo y apartado temporal de stock (máximo 48 horas) para que el cliente acuda a probarse la prenda en el probador de una sucursal específica.
-* **CU21 - Consultar y Cancelar Reserva**: Consulta en tiempo real del estado de reservas por parte del cliente y opción de cancelación voluntaria liberando inmediatamente el stock reservado.
-* **CU22 - Gestionar Reserva en Sucursal**: Recepción física del cliente en tienda, verificación del código de reserva, asignación de probador y conversión ágil a venta en mostrador o anulación por vencimiento.
+### Módulo 4 — Reservas de Prendas (CU30 al CU32)
+* **CU30 - Realizar Reserva de Prendas:** Bloqueo temporal de unidades de inventario (ventana de 48 horas) a nombre de un cliente para su prueba presencial en tienda.
+* **CU31 - Consultar y Cancelar Reserva:** Visualización del historial de reservas del cliente y cancelación voluntaria anticipada liberando de inmediato el stock al inventario general.
+* **CU32 - Gestionar Reserva en Sucursal:** Verificación física por parte del dependiente del código de reserva del cliente, asignación de vestidor y posterior conversión a venta o cancelación por inasistencia.
 
 ---
 
-### Módulo 5 — Ventas y Facturación
-* **CU23 - Gestionar Carrito de Compras**: Carrito de compras persistente con cálculo automático de promociones vigentes, descuentos porcentuales o de monto fijo y control de disponibilidad.
-* **CU24 - Realizar Compra Digital**: Proceso de checkout digital integral con selección de dirección de despacho, validación de stock y emisión de factura con numeración correlativa.
-* **CU25 - Consultar Historial de Compras**: Consulta del historial de transacciones, estados de entrega (preparación, despachado, entregado) y descarga de comprobantes en PDF.
-* **CU26 - Procesar Pago Electrónico**: Pasarela de pagos con Stripe Checkout multi-moneda (BOB / USD con tasa de cambio dinámica), soporte para tarjetas de crédito/débito y pasarelas digitales.
-* **CU27 - Registrar Venta Presencial (POS)**: Punto de venta optimizado para cajeros con lector de código de barras, selección de prendas, cobro en efectivo con cálculo de vuelto o QR/tarjeta, emisión de ticket y descuento atómico de stock.
-* **CU28 - Devolución de Productos**: Protocolo formal de atención post-venta con verificación de factura original, inspección del estado de la prenda, reingreso a inventario y emisión de nota de crédito o reembolso.
+### Módulo 5 — Ventas y Facturación (CU33 al CU38)
+* **CU33 - Gestionar Carrito de Compras:** Carrito digital con cálculo de subtotales, aplicación de promociones por temporada y validación concurrente de existencias.
+* **CU34 - Realizar Compra Digital:** Flujo de checkout con selección de entrega (retiro en sucursal o despacho a domicilio), registro de orden y liquidación contable.
+* **CU35 - Consultar Historial de Compras:** Consulta por parte del cliente o cajero del estado de órdenes anteriores y descarga de notas de venta y facturas en formato PDF.
+* **CU36 - Procesar Pago Electrónico:** Integración dual de pasarelas: cobro internacional en USD con tarjeta mediante **Stripe Checkout** y cobro nacional en Bolivianos mediante **Stereum QR Simple** interoperable.
+* **CU37 - Registrar Venta Presencial:** Punto de venta (POS) para cajeros con lector de código de barras, cobro en efectivo con cálculo de vuelto o cobro con QR en pantalla, y descuento automático de stock.
+* **CU38 - Devolución de Productos:** Gestión post-venta de retornos por cambio de talla o defecto, verificación de comprobante original, retorno de stock y generación de nota de crédito o reembolso.
 
 ---
 
-### Módulo 6 — Inteligencia de Negocios y Reportes
-* **CU29 - Consultar Dashboard (Business Intelligence & Machine Learning)**:
-  * **Dashboard Ejecutivo estilo Power BI**: Visualización dinámica de KPIs de rendimiento comercial (ingresos netos, ticket promedio, margen bruto, rotación de inventario y conversión).
-  * **Analítica Predictiva con Machine Learning (ML Supervisado)**: Modelo de regresión entrenado sobre series de tiempo y datasets de ventas para predecir la demanda de las próximas 4 semanas y recomendar sugerencias de abastecimiento por sucursal.
-  * **Segmentación de Clientes RFM con K-Means (ML No Supervisado)**: Algoritmo de agrupamiento que clasifica la base de clientes según su *Recencia* (última compra), *Frecuencia* (visitas) y valor *Monetario* en cuadrantes accionables: Clientes VIP, Clientes Potenciales, Clientes Ocasionales y Clientes en Riesgo de Abandono.
-  * **Simulación Probabilística con Datasets Estadísticos**: Calibración de modelos analíticos mediante distribuciones de Poisson (frecuencia de arribo de clientes y transacciones) y distribuciones Normales (valores de canasta de compra) para proyecciones de escenarios optimistas y conservadores.
-* **CU30 - Gestionar Reportes Predefinidos**:
-  * Emisión de reportes estándar operacionales: Resumen de Ventas por Período, Rotación y Existencias de Inventario por Sucursal, Arqueo de Caja y Rendimiento por Empleado.
-  * Exportación con renderizado nativo vectorial a **PDF** estructurado (`pdfkit`) y hojas de cálculo **Excel** multi-pestaña (`exceljs`).
-* **CU31 - Gestionar Reportes QBE (Query by Example)**:
-  * Generador visual interactivo de consultas analíticas ad-hoc sin necesidad de escribir código SQL.
-  * El usuario selecciona dinámicamente:
-    1. Entidad principal (Ventas, Clientes, Inventario, Productos).
-    2. Columnas deseadas a desplegar en la grilla.
-    3. Criterios de filtrado mediante operadores visuales (`igual a`, `contiene`, `mayor que`, `entre fechas`).
-    4. Funciones de agregación (`SUM`, `AVG`, `COUNT`, `MAX`, `MIN`) y ordenamiento multi-columna.
-  * Previsualización instantánea en tabla interactiva con filtros locales y exportación inmediata a CSV y Excel.
-* **CU32 - Gestionar Reportes por Voz y Lenguaje Natural con IA**:
-  * Motor de consulta guiado por voz (Web Speech API) o texto libre en lenguaje natural para directivos y gerentes.
-  * Flujo de ejecución seguro:
-    1. El usuario expresa la consulta por micrófono o texto (ej.: *"Muéstrame las 5 prendas más vendidas en Santa Cruz el último mes"*).
-    2. El modelo de lenguaje (LLM local / Qwen) traduce la intención a un objeto semántico estructurado en **JSON** con campos permitidos (sin concatenación directa de strings para blindaje total contra SQL Injection).
-    3. El backend valida el JSON contra el catálogo de entidades y ejecuta la consulta analítica optimizada.
-    4. La interfaz renderiza automáticamente tanto la tabla de resultados como la visualización gráfica más adecuada (gráfico de barras, pastel o líneas).
+### Módulo 6 — Experiencia Móvil Interactiva (CU39)
+* **CU39 - Utilizar Vestidor Virtual:** Módulo móvil interactivo (React Native / Three.js / Expo) que proyecta prendas en 3D sobre la silueta del cliente mediante la cámara del smartphone o avatares ajustados a sus medidas corporales.
+
+---
+
+### Módulo 7 — Inteligencia de Negocios y Reportes (CU40 al CU43)
+* **CU40 - Consultar Dashboard:** Panel analítico tipo Power BI con métricas de conversión, modelos supervisados de predicción de demanda de inventario (4 semanas) y segmentación no supervisada de clientes (RFM vía K-Means).
+* **CU41 - Gestionar Reportes Predefinidos:** Generación y descarga estructurada de reportes periódicos operacionales (Ventas, Inventario, Arqueos de Caja) exportables en PDF vectorial y Excel multi-hoja.
+* **CU42 - Gestionar Reportes QBE (Query by Example):** Constructor visual de reportes ad-hoc donde el usuario define campos, operadores condicionales, ordenamientos y agrupamientos con gráficos dinámicos.
+* **CU43 - Gestionar Reportes por Voz:** Asistente analítico interactivo que interpreta órdenes verbales o escritas en lenguaje natural (LLM) y las convierte en consultas analíticas seguras y visualizaciones gráficas instantáneas.
+
+---
+
+### Módulo 8 — Aplicación Web Progresiva y Operación Offline (CU44 al CU46)
+* **CU44 - Gestionar Sistema Offline:** Inicialización de terminal de venta física mediante precarga de catálogo, precios vigentes y token de turno (apertura con fondo inicial) para operar fuera de línea.
+* **CU45 - Gestionar Datos Offline:** Registro y almacenamiento local en IndexedDB del navegador de transacciones de venta en efectivo, cálculo local de comprobantes provisionales y arqueo físico temporal.
+* **CU46 - Sincronizar Datos Offline a Online:** Protocolo de envío masivo de operaciones encoladas cuando se restablece la conexión al servidor, con resolución de colisiones y conciliación administrativa de cierre de turno.
 
 ---
 
 ## 3. Matriz de Permisos por Rol (RBAC)
 
-| Módulo | Casos de Uso | Administrador (Rol 1) | Cliente (Rol 2) | Encargado (Rol 3) | Cajero (Rol 4) |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **M1: Seguridad** | CU01 - CU10 | Total (Edición) | CU01, CU02, CU03 | CU01, CU03 | CU01, CU03 |
-| **M2: Catálogo** | CU11 - CU15 | Total (Edición) | CU11, CU12, CU15 | CU11, CU12, CU14 | CU11, CU12 |
-| **M3: Inventario** | CU16 - CU19 | Total (Edición) | CU17 | CU16, CU17, CU18, CU19 | CU18 |
-| **M4: Reservas** | CU20 - CU22 | Total (Edición) | CU20, CU21 | CU20, CU21, CU22 | CU22 |
-| **M5: Ventas** | CU23 - CU28 | Total (Edición) | CU23, CU24, CU25, CU26 | CU27, CU28 | CU27, CU28 |
-| **M6: BI & Reportes** | CU29 - CU32 | Total (Edición) | - | CU29, CU30, CU31, CU32 | - |
+| Módulo | Casos de Uso | Super Admin | Administrador Tenant | Encargado Sucursal | Cajero POS | Cliente |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **M0: SaaS Multi-Tenant** | CU01 - CU09 | **Control Total** | CU06, CU07, CU08 | - | - | CU07 |
+| **M1: Seguridad** | CU10 - CU19 | - | **Control Total** | CU10, CU12 | CU10, CU12 | CU10, CU11, CU12 |
+| **M2: Catálogo** | CU20 - CU24 | - | **Control Total** | CU20, CU21, CU23 | CU20, CU21 | CU20, CU21, CU24 |
+| **M3: Inventario** | CU26 - CU29 | - | **Control Total** | **Control Total** | CU27, CU28 | CU27 |
+| **M4: Reservas** | CU30 - CU32 | - | **Control Total** | **Control Total** | CU32 | CU30, CU31 |
+| **M5: Ventas** | CU33 - CU38 | - | **Control Total** | CU37, CU38 | CU37, CU38, CU36 | CU33, CU34, CU35, CU36 |
+| **M6: Móvil 3D** | CU39 | - | - | - | - | **Acceso Total** |
+| **M7: BI & Reportes** | CU40 - CU43 | - | **Control Total** | CU41 | - | - |
+| **M8: Offline PWA** | CU44 - CU46 | - | CU46 (Auditoría) | CU46 (Conciliación) | **Operación Total** | - |

@@ -59,6 +59,22 @@ const SAAS_PLANS = [
     badge: 'Inicial',
   },
   {
+    id: 'plan-pro',
+    code: 'PROFESIONAL',
+    nombre: 'Plan Profesional',
+    precio: 49.9,
+    descripcion: 'Control multicaja, vestidor 3D y sincronización completa de inventario.',
+    caracteristicas: [
+      'Hasta 2,500 productos y variantes',
+      'Hasta 3 Sucursales físicas',
+      'Vestidor Virtual 3D estándar',
+      'POS con soporte de venta offline PWA',
+      'Reportes financieros avanzados',
+    ],
+    color: '#0D9488',
+    badge: 'Popular',
+  },
+  {
     id: 'plan-enterprise',
     code: 'PREMIUM',
     nombre: 'Plan Premium',

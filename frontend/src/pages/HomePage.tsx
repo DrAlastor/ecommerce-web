@@ -284,6 +284,9 @@ export const HomePage: React.FC = () => {
   const [dynamicProducts, setDynamicProducts] = useState<Product[]>([]);
 
   useEffect(() => {
+    // Asegurar desplazamiento al inicio de la página
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+
     // Sincronizar tenant en el almacenamiento local para interceptores HTTP
     localStorage.setItem('tenantKey', activeTenantKey);
 

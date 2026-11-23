@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from 'react-router-dom';
 import { AuthProvider } from './modules/users-security/shared/components/AuthContext';
 import { ProtectedRoute } from './modules/users-security/shared/components/ProtectedRoute';
 import { ShopProvider } from './context/ShopContext';
@@ -59,11 +60,20 @@ const TenantHomeRedirect: React.FC = () => {
   return <Navigate to={`/store/${tenant}`} replace />;
 };
 
+const ScrollToTop: React.FC = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname]);
+  return null;
+};
+
 function TenantHome() { const {tenant} = useParams(); return <HomePage key={tenant} />; }
 
 function App() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <AuthProvider>
         <ShopProvider>
           <ConfirmProvider>

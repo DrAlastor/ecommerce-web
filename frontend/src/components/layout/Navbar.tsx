@@ -180,18 +180,9 @@ export const Navbar: React.FC = () => {
           </button>
 
           {/* Logo */}
-          <Link to={tenantBranding.storePath} className="brand-logo" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.65rem' }}>
-            {tenantBranding.logoUrl && (
-              <img 
-                src={tenantBranding.logoUrl} 
-                alt={tenantBranding.name} 
-                style={{ width: '34px', height: '34px', borderRadius: '8px', objectFit: 'cover' }} 
-              />
-            )}
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span className="brand-name">{tenantBranding.name}</span>
-              <span className="brand-tagline">{tenantBranding.tagline}</span>
-            </div>
+          <Link to={tenantBranding.storePath} className="brand-logo">
+            <span className="brand-name">{tenantBranding.name}</span>
+            <span className="brand-tagline">{tenantBranding.tagline}</span>
           </Link>
 
           {/* Desktop Navigation Links */}
