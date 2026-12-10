@@ -5,10 +5,11 @@
  * @responsabilidad Recibe la solicitud HTTP, aplica guardas o validaciones y delega la lógica al servicio del caso de uso.
  * @secuencia Cliente -> vestidor virtual -> controlador de experiencia -> servicios de cámara y renderizado -> Producto/Variante/Recursos 3D.
  */
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { JwtAuthGuard } from '../../../users-security/shared/guards/jwt-auth.guard.js';
 import { VirtualFittingService } from './virtual-fitting.service.js';
-import { RegisterFittingInteractionDto } from './dto/virtual-fitting.dto.js';
+import { RegisterFittingInteractionDto, TryOnPhotoDto } from './dto/virtual-fitting.dto.js';
 
 @Controller('virtual-fitting')
 export class VirtualFittingController {
@@ -30,6 +31,22 @@ export class VirtualFittingController {
   @Get('product/:productId/ar-variants')
   getArVariants(@Param('productId', ParseIntPipe) productId: number) {
     return this.virtualFittingService.getArVariantsByProduct(productId);
+  }
+
+  /**
+   * Proxy CORS-friendly para obtener la imagen real de la prenda como textura para el renderizador AR.
+   */
+  @Get('garment-image')
+  async getGarmentImageProxy(@Query('url') url: string, @Res() res: Response) {
+    return this.virtualFittingService.streamGarmentImage(url, res);
+  }
+
+  /**
+   * Prueba virtual de prenda mediante foto o captura de cámara usando Google Gemini (Nano Banana).
+   */
+  @Post('try-on-photo')
+  tryOnPhoto(@Body() dto: TryOnPhotoDto) {
+    return this.virtualFittingService.tryOnPhoto(dto);
   }
 
   /**

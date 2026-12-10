@@ -2,67 +2,143 @@
  * @caso-de-uso CU25 — Utilizar vestidor virtual
  * @subsistema Experiencia Móvil
  * @capa Soporte del caso de uso — Frontend web
- * @responsabilidad Aporta configuración, utilidades o contratos necesarios para completar el flujo del caso de uso.
- * @secuencia Cliente -> vestidor virtual -> controlador de experiencia -> servicios de cámara y renderizado -> Producto/Variante/Recursos 3D.
+ * @responsabilidad Renderizador anatómico Canvas 2D para TODAS las prendas de vestir
+ *                  (Dressly, Urbanly, Aura-Sport y nuevas tiendas), adaptado a tipo de prenda,
+ *                  color real (codigo_hex), talla (ajuste/holgura) y movimiento corporal.
  */
 import type { PoseResult } from '../types/virtual-fitting.types';
 
 export type DynamicGarmentStyle = 'manga-larga' | 'manga-corta' | 'sin-mangas';
-export type GarmentKind = 'blouse' | 'sweetheart' | 'knit' | 'night-dress' | 'slip-dress';
+
+export type GarmentKind =
+  | 'blouse'
+  | 'sweetheart'
+  | 'knit'
+  | 'oversize-tee'
+  | 'dryfit-tee'
+  | 'sports-bra'
+  | 'hoodie'
+  | 'bomber'
+  | 'windbreaker'
+  | 'coat'
+  | 'kimono'
+  | 'vest'
+  | 'set-shirt'
+  | 'cargo'
+  | 'wide-pants'
+  | 'skirt'
+  | 'leggings'
+  | 'shorts'
+  | 'slip-dress'
+  | 'night-dress'
+  | 'shirt-dress'
+  | 'hoodie-dress';
 
 interface Point {
   x: number;
   y: number;
 }
 
-interface DrawGarmentOptions {
+export interface DrawGarmentOptions {
   pose: PoseResult;
   style: DynamicGarmentStyle;
   color: string;
+  colorName?: string;
+  tallaCode?: string;
+  productName?: string;
+  category?: string;
   modelUrl?: string | null;
   width: number;
   height: number;
 }
 
-interface Bounds {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-interface TorsoShape {
-  path: Path2D;
-  bounds: Bounds;
-  neckCenter: Point;
-  neckLeft: Point;
-  neckRight: Point;
-  neckBottom: Point;
-  hemY: number;
-  shoulderSpan: number;
-}
-
 const LANDMARK = {
   LEFT_KNEE: 25,
   RIGHT_KNEE: 26,
+  LEFT_ANKLE: 27,
+  RIGHT_ANKLE: 28,
 } as const;
 
-export function resolveGarmentKind(modelUrl?: string | null): GarmentKind {
-  const normalized = (modelUrl || '').toLowerCase();
-  if (normalized.includes('vestido_noche')) return 'night-dress';
-  if (normalized.includes('vestido_slip')) return 'slip-dress';
-  if (normalized.includes('top_punto')) return 'knit';
-  if (normalized.includes('top_sweetra')) return 'sweetheart';
+export function resolveGarmentKind(
+  modelUrl?: string | null,
+  productName?: string,
+  category?: string,
+): GarmentKind {
+  const text = `${productName || ''} ${category || ''} ${modelUrl || ''}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  // Vestidos
+  if (text.includes('vestido') || text.includes('dress')) {
+    if (text.includes('hoodie') || text.includes('fleece')) return 'hoodie-dress';
+    if (text.includes('camisero') || text.includes('lino') || text.includes('abullonada')) return 'shirt-dress';
+    if (text.includes('halter') || text.includes('noche') || text.includes('vestido_noche')) return 'night-dress';
+    return 'slip-dress';
+  }
+
+  // Inferiores (Pantalones, Cargo, Jeans, Faldas, Shorts, Leggings)
+  if (text.includes('falda') || text.includes('skirt')) return 'skirt';
+  if (text.includes('short')) return 'shorts';
+  if (text.includes('legging') || text.includes('malla') || text.includes('compresion')) return 'leggings';
+  if (text.includes('cargo') || text.includes('parachute')) return 'cargo';
+  if (text.includes('pantalon') || text.includes('palazzo') || text.includes('jean') || text.includes('wide-leg')) {
+    return 'wide-pants';
+  }
+
+  // Conjuntos y Outerwear
+  if (text.includes('conjunto')) return 'set-shirt';
+  if (text.includes('hoodie') || text.includes('sudadera') || text.includes('capucha')) return 'hoodie';
+  if (text.includes('bomber') || text.includes('ma-1')) return 'bomber';
+  if (text.includes('cortaviento') || text.includes('termica')) return 'windbreaker';
+  if (text.includes('abrigo') || text.includes('cashmere')) return 'coat';
+  if (text.includes('kimono')) return 'kimono';
+  if (text.includes('chaleco')) return 'vest';
+
+  // Tops / Poleras / Camisetas / Blusas
+  if (text.includes('deportivo') || text.includes('bra') || text.includes('sujetador')) return 'sports-bra';
+  if (text.includes('dry-fit') || text.includes('performance')) return 'dryfit-tee';
+  if (text.includes('oversize') || text.includes('boxy') || text.includes('polera')) return 'oversize-tee';
+  if (text.includes('sweetra') || text.includes('corazon')) return 'sweetheart';
+  if (text.includes('punto') || text.includes('rayado') || text.includes('acanalado')) return 'knit';
   return 'blouse';
+}
+
+function getSizeModifiers(tallaCode?: string): { widthScale: number; lengthScale: number; boxy: boolean } {
+  const t = (tallaCode || 'M').toUpperCase();
+  const boxy = t.includes('BOXY') || t.includes('OVERSIZE');
+  let widthScale = 1.0;
+  let lengthScale = 1.0;
+
+  if (/\bXS\b/.test(t)) {
+    widthScale = 0.91;
+    lengthScale = 0.95;
+  } else if (/\bS\b/.test(t)) {
+    widthScale = 0.96;
+    lengthScale = 0.97;
+  } else if (/\bL\b/.test(t)) {
+    widthScale = 1.07;
+    lengthScale = 1.04;
+  } else if (/\bXL\b/.test(t)) {
+    widthScale = 1.13;
+    lengthScale = 1.08;
+  }
+
+  if (boxy) {
+    widthScale += 0.08;
+    lengthScale += 0.03;
+  }
+  return { widthScale, lengthScale, boxy };
 }
 
 function parseHex(hex: string): [number, number, number] {
   const clean = hex.replace('#', '').trim();
-  const expanded = clean.length === 3
-    ? clean.split('').map((char) => char + char).join('')
-    : clean.padEnd(6, '0').slice(0, 6);
+  const expanded =
+    clean.length === 3
+      ? clean.split('').map((c) => c + c).join('')
+      : clean.padEnd(6, '0').slice(0, 6);
   const value = Number.parseInt(expanded, 16);
-  if (Number.isNaN(value)) return [246, 243, 235];
+  if (Number.isNaN(value)) return [214, 198, 165];
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
@@ -73,545 +149,467 @@ function colorWithAlpha(hex: string, alpha: number): string {
 
 function adjustBrightness(hex: string, amount: number): string {
   const [r, g, b] = parseHex(hex);
-  const clamp = (value: number) => Math.max(0, Math.min(255, value));
+  const clamp = (v: number) => Math.max(0, Math.min(255, v));
   return `rgb(${clamp(r + amount)}, ${clamp(g + amount)}, ${clamp(b + amount)})`;
 }
 
-function point(x: number, y: number): Point {
+function pt(x: number, y: number): Point {
   return { x, y };
 }
 
-function mix(a: Point, b: Point, ratio: number): Point {
-  return point(a.x + (b.x - a.x) * ratio, a.y + (b.y - a.y) * ratio);
+function mix(a: Point, b: Point, t: number): Point {
+  return pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
 }
 
 function normal(a: Point, b: Point): Point {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  const length = Math.max(0.001, Math.hypot(dx, dy));
-  return point(-dy / length, dx / length);
+  const len = Math.max(0.001, Math.hypot(dx, dy));
+  return pt(-dy / len, dx / len);
 }
 
-function offset(p: Point, direction: Point, distance: number): Point {
-  return point(p.x + direction.x * distance, p.y + direction.y * distance);
+function offset(p: Point, dir: Point, dist: number): Point {
+  return pt(p.x + dir.x * dist, p.y + dir.y * dist);
 }
 
-function toCanvasPoint(landmark: { x: number; y: number }, width: number, height: number): Point {
-  return point(landmark.x * width, landmark.y * height);
+function toMirroredPoint(lm: { x: number; y: number }, w: number, h: number): Point {
+  return pt((1 - lm.x) * w, lm.y * h);
 }
 
 function createFabricGradient(
   ctx: CanvasRenderingContext2D,
-  bounds: Bounds,
+  left: number,
+  right: number,
   color: string,
+  yaw = 0,
 ): CanvasGradient {
-  const gradient = ctx.createLinearGradient(bounds.left, 0, bounds.right, 0);
-  gradient.addColorStop(0, adjustBrightness(color, -42));
-  gradient.addColorStop(0.14, adjustBrightness(color, -12));
-  gradient.addColorStop(0.36, adjustBrightness(color, 20));
-  gradient.addColorStop(0.52, adjustBrightness(color, 7));
-  gradient.addColorStop(0.72, adjustBrightness(color, 24));
-  gradient.addColorStop(0.9, adjustBrightness(color, -9));
-  gradient.addColorStop(1, adjustBrightness(color, -38));
-  return gradient;
+  const grad = ctx.createLinearGradient(left, 0, right, 0);
+  const leftShade = yaw > 0 ? -48 : -32;
+  const rightShade = yaw < 0 ? -48 : -32;
+  grad.addColorStop(0, adjustBrightness(color, leftShade));
+  grad.addColorStop(0.18, adjustBrightness(color, -10));
+  grad.addColorStop(0.45, adjustBrightness(color, 18));
+  grad.addColorStop(0.68, adjustBrightness(color, 24));
+  grad.addColorStop(0.88, adjustBrightness(color, -8));
+  grad.addColorStop(1, adjustBrightness(color, rightShade));
+  return grad;
 }
 
-function paintFabric(
+function fillStyledFabric(
   ctx: CanvasRenderingContext2D,
   path: Path2D,
-  bounds: Bounds,
+  left: number,
+  right: number,
+  top: number,
+  bottom: number,
   color: string,
+  colorName: string,
   kind: GarmentKind,
-): void {
+  yaw: number,
+) {
   ctx.save();
-  ctx.shadowColor = 'rgba(2, 6, 23, 0.34)';
-  ctx.shadowBlur = 13;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = createFabricGradient(ctx, bounds, color);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.25)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = createFabricGradient(ctx, left, right, color, yaw);
   ctx.fill(path);
+  ctx.restore();
 
-  ctx.shadowColor = 'transparent';
-  ctx.lineWidth = 1.25;
-  ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -55), 0.5);
-  ctx.stroke(path);
-
+  ctx.save();
   ctx.clip(path);
 
-  const falloff = ctx.createLinearGradient(0, bounds.top, 0, bounds.bottom);
-  falloff.addColorStop(0, 'rgba(255,255,255,0.2)');
-  falloff.addColorStop(0.42, 'rgba(255,255,255,0)');
-  falloff.addColorStop(1, 'rgba(2,6,23,0.16)');
-  ctx.fillStyle = falloff;
-  ctx.fillRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
-
-  if (kind === 'knit') {
-    ctx.lineWidth = 0.65;
-    ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -55), 0.18);
-    const spacing = Math.max(4, (bounds.right - bounds.left) / 34);
-    for (let x = bounds.left; x <= bounds.right; x += spacing) {
+  if (colorName.toLowerCase().includes('raya') || kind === 'knit') {
+    const stripeGap = Math.max(10, (bottom - top) / 14);
+    ctx.strokeStyle = colorWithAlpha('#F6F3EB', 0.42);
+    ctx.lineWidth = Math.max(2.5, stripeGap * 0.28);
+    for (let y = top; y < bottom; y += stripeGap) {
       ctx.beginPath();
-      ctx.moveTo(x, bounds.top);
-      ctx.lineTo(x, bounds.bottom);
+      ctx.moveTo(left - 10, y);
+      ctx.lineTo(right + 10, y);
       ctx.stroke();
     }
-  } else {
-    const sheen = ctx.createLinearGradient(bounds.left, 0, bounds.right, 0);
+  }
+
+  if (colorName.toLowerCase().includes('acid') || colorName.toLowerCase().includes('washed')) {
+    const wash = ctx.createRadialGradient(
+      (left + right) / 2,
+      (top + bottom) * 0.42,
+      10,
+      (left + right) / 2,
+      (top + bottom) * 0.42,
+      Math.max(80, right - left),
+    );
+    wash.addColorStop(0, 'rgba(255,255,255,0.12)');
+    wash.addColorStop(1, 'rgba(0,0,0,0.16)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(left - 20, top - 20, right - left + 40, bottom - top + 40);
+  }
+
+  if (kind === 'slip-dress' || kind === 'skirt' || kind === 'blouse') {
+    const sheen = ctx.createLinearGradient(left, top, right, bottom);
     sheen.addColorStop(0, 'rgba(255,255,255,0)');
-    sheen.addColorStop(0.43, 'rgba(255,255,255,0.02)');
-    sheen.addColorStop(0.54, 'rgba(255,255,255,0.2)');
-    sheen.addColorStop(0.64, 'rgba(255,255,255,0.015)');
-    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.45, 'rgba(255,255,255,0.14)');
+    sheen.addColorStop(0.55, 'rgba(255,255,255,0.03)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
     ctx.fillStyle = sheen;
-    ctx.fillRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
+    ctx.fillRect(left - 10, top - 10, right - left + 20, bottom - top + 20);
+  }
+
+  const midX = (left + right) / 2;
+  ctx.strokeStyle = adjustBrightness(color, -26);
+  ctx.globalAlpha = 0.22;
+  ctx.lineWidth = 1.6;
+  for (const r of [-0.25, 0.25]) {
+    ctx.beginPath();
+    ctx.moveTo(midX + (right - left) * r, top + (bottom - top) * 0.25);
+    ctx.quadraticCurveTo(
+      midX + (right - left) * r * 1.1,
+      (top + bottom) * 0.65,
+      midX + (right - left) * r * 0.9,
+      bottom - 4,
+    );
+    ctx.stroke();
   }
 
   ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = adjustBrightness(color, -45);
+  ctx.lineWidth = 1.5;
+  ctx.stroke(path);
+  ctx.restore();
 }
 
-function drawSleeve(
+function drawSleeveSegment(
   ctx: CanvasRenderingContext2D,
   shoulder: Point,
   elbow: Point,
-  wrist: Point,
-  torsoCenterX: number,
-  shoulderSpan: number,
-  style: DynamicGarmentStyle,
+  wrist: Point | undefined,
+  upperW: number,
+  midW: number,
+  wristW: number,
   color: string,
-  kind: GarmentKind,
-): void {
-  if (style === 'sin-mangas') return;
+  shortOnly: boolean,
+  flared: boolean,
+  ribbedCuff: boolean,
+) {
+  const end = shortOnly ? mix(shoulder, elbow, 0.56) : wrist || elbow;
+  const dir1 = normal(shoulder, elbow);
+  const dir2 = normal(elbow, end);
 
-  const isShort = style === 'manga-corta';
-  const outward = shoulder.x < torsoCenterX ? -1 : 1;
-  const safeElbow = Number.isFinite(elbow.x)
-    ? elbow
-    : point(shoulder.x + outward * shoulderSpan * 0.46, shoulder.y + shoulderSpan * 0.62);
-  const safeWrist = Number.isFinite(wrist.x)
-    ? wrist
-    : point(safeElbow.x + outward * shoulderSpan * 0.32, safeElbow.y + shoulderSpan * 0.58);
-
-  const end = isShort ? mix(shoulder, safeElbow, 0.62) : safeWrist;
-  const middle = isShort ? mix(shoulder, safeElbow, 0.55) : safeElbow;
-  const nShoulder = normal(shoulder, middle);
-  const nEnd = normal(middle, end);
-  const nMiddleRaw = point(nShoulder.x + nEnd.x, nShoulder.y + nEnd.y);
-  const nMiddleLength = Math.max(0.001, Math.hypot(nMiddleRaw.x, nMiddleRaw.y));
-  const nMiddle = point(nMiddleRaw.x / nMiddleLength, nMiddleRaw.y / nMiddleLength);
-
-  const shoulderHalf = shoulderSpan * 0.125;
-  const middleHalf = shoulderSpan * (isShort ? 0.105 : 0.095);
-  const endHalf = shoulderSpan * (isShort ? 0.09 : 0.058);
-
-  const s1 = offset(shoulder, nShoulder, shoulderHalf);
-  const s2 = offset(shoulder, nShoulder, -shoulderHalf);
-  const m1 = offset(middle, nMiddle, middleHalf);
-  const m2 = offset(middle, nMiddle, -middleHalf);
-  const e1 = offset(end, nEnd, endHalf);
-  const e2 = offset(end, nEnd, -endHalf);
+  const sTop = offset(shoulder, dir1, -upperW);
+  const sBot = offset(shoulder, dir1, upperW);
+  const eTop = offset(shortOnly ? end : elbow, dir1, -midW);
+  const eBot = offset(shortOnly ? end : elbow, dir1, midW);
+  const wTop = offset(end, dir2, -(flared ? wristW * 1.55 : wristW));
+  const wBot = offset(end, dir2, flared ? wristW * 1.55 : wristW);
 
   const path = new Path2D();
-  path.moveTo(s1.x, s1.y);
-  path.bezierCurveTo(
-    mix(s1, m1, 0.42).x,
-    mix(s1, m1, 0.42).y,
-    mix(s1, m1, 0.78).x,
-    mix(s1, m1, 0.78).y,
-    m1.x,
-    m1.y,
-  );
-  path.bezierCurveTo(
-    mix(m1, e1, 0.34).x,
-    mix(m1, e1, 0.34).y,
-    mix(m1, e1, 0.78).x,
-    mix(m1, e1, 0.78).y,
-    e1.x,
-    e1.y,
-  );
-  path.quadraticCurveTo(end.x + outward * shoulderSpan * 0.018, end.y, e2.x, e2.y);
-  path.bezierCurveTo(
-    mix(e2, m2, 0.3).x,
-    mix(e2, m2, 0.3).y,
-    mix(e2, m2, 0.76).x,
-    mix(e2, m2, 0.76).y,
-    m2.x,
-    m2.y,
-  );
-  path.bezierCurveTo(
-    mix(m2, s2, 0.28).x,
-    mix(m2, s2, 0.28).y,
-    mix(m2, s2, 0.74).x,
-    mix(m2, s2, 0.74).y,
-    s2.x,
-    s2.y,
-  );
-  path.closePath();
-
-  paintFabric(ctx, path, {
-    left: Math.min(s1.x, s2.x, m1.x, m2.x, e1.x, e2.x),
-    right: Math.max(s1.x, s2.x, m1.x, m2.x, e1.x, e2.x),
-    top: Math.min(s1.y, s2.y, m1.y, m2.y, e1.y, e2.y),
-    bottom: Math.max(s1.y, s2.y, m1.y, m2.y, e1.y, e2.y),
-  }, color, kind);
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -65), 0.34);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(safeElbow.x, safeElbow.y);
-  ctx.quadraticCurveTo(middle.x, middle.y, end.x, end.y);
-  ctx.stroke();
-
-  ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -70), 0.55);
-  ctx.lineWidth = Math.max(1.2, shoulderSpan * 0.012);
-  ctx.beginPath();
-  ctx.moveTo(e1.x, e1.y);
-  ctx.quadraticCurveTo(end.x, end.y + shoulderSpan * 0.012, e2.x, e2.y);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function createTorsoShape(
-  pose: PoseResult,
-  width: number,
-  height: number,
-  kind: GarmentKind,
-): TorsoShape {
-  const pLS = toCanvasPoint(pose.leftShoulder, width, height);
-  const pRS = toCanvasPoint(pose.rightShoulder, width, height);
-  const pLH = toCanvasPoint(pose.leftHip, width, height);
-  const pRH = toCanvasPoint(pose.rightHip, width, height);
-
-  const ordered = pLS.x <= pRS.x
-    ? { leftShoulder: pLS, rightShoulder: pRS, leftHip: pLH, rightHip: pRH }
-    : { leftShoulder: pRS, rightShoulder: pLS, leftHip: pRH, rightHip: pLH };
-
-  const { leftShoulder, rightShoulder, leftHip, rightHip } = ordered;
-  const shoulderSpan = Math.max(30, Math.hypot(
-    rightShoulder.x - leftShoulder.x,
-    rightShoulder.y - leftShoulder.y,
-  ));
-  const shoulderMid = mix(leftShoulder, rightShoulder, 0.5);
-  const hipMid = mix(leftHip, rightHip, 0.5);
-  const torsoHeight = Math.max(shoulderSpan * 1.05, hipMid.y - shoulderMid.y);
-  const centerX = shoulderMid.x;
-  const isDress = kind === 'night-dress' || kind === 'slip-dress';
-
-  const neckCenter = point(centerX, shoulderMid.y - shoulderSpan * 0.22);
-  const neckHalf = shoulderSpan * (kind === 'night-dress' ? 0.1 : 0.17);
-  const neckLeft = point(centerX - neckHalf, shoulderMid.y - shoulderSpan * 0.1);
-  const neckRight = point(centerX + neckHalf, shoulderMid.y - shoulderSpan * 0.1);
-  const neckDepth = kind === 'slip-dress' || kind === 'sweetheart' ? 0.2 : 0.12;
-  const neckBottom = point(centerX, shoulderMid.y + shoulderSpan * neckDepth);
-
-  const outerLeftShoulder = point(
-    leftShoulder.x - shoulderSpan * 0.075,
-    leftShoulder.y + shoulderSpan * 0.02,
-  );
-  const outerRightShoulder = point(
-    rightShoulder.x + shoulderSpan * 0.075,
-    rightShoulder.y + shoulderSpan * 0.02,
-  );
-  const leftArmpit = point(leftShoulder.x - shoulderSpan * 0.035, shoulderMid.y + shoulderSpan * 0.3);
-  const rightArmpit = point(rightShoulder.x + shoulderSpan * 0.035, shoulderMid.y + shoulderSpan * 0.3);
-  const waistY = shoulderMid.y + torsoHeight * 0.62;
-  const waistHalf = Math.max(
-    shoulderSpan * 0.31,
-    Math.abs(rightHip.x - leftHip.x) * 0.43,
-  );
-  const leftWaist = point(centerX - waistHalf, waistY);
-  const rightWaist = point(centerX + waistHalf, waistY);
-
-  let hemY = hipMid.y + torsoHeight * 0.1;
-  let leftHem = point(leftHip.x - shoulderSpan * 0.07, hemY);
-  let rightHem = point(rightHip.x + shoulderSpan * 0.07, hemY);
-
-  if (isDress) {
-    const leftKnee = pose.allLandmarks?.[LANDMARK.LEFT_KNEE];
-    const rightKnee = pose.allLandmarks?.[LANDMARK.RIGHT_KNEE];
-    const kneesVisible = leftKnee && rightKnee
-      && (leftKnee.visibility ?? 0) >= 0.25
-      && (rightKnee.visibility ?? 0) >= 0.25;
-    const kneeY = kneesVisible
-      ? ((leftKnee.y + rightKnee.y) / 2) * height
-      : hipMid.y + torsoHeight * 1.15;
-    hemY = Math.min(height * 1.03, Math.max(hipMid.y + torsoHeight * 0.9, kneeY));
-    const hemHalf = kind === 'night-dress'
-      ? Math.max(shoulderSpan * 0.72, waistHalf * 1.72)
-      : Math.max(shoulderSpan * 0.48, waistHalf * 1.18);
-    leftHem = point(centerX - hemHalf, hemY);
-    rightHem = point(centerX + hemHalf, hemY);
-  }
-
-  const path = new Path2D();
-  path.moveTo(neckLeft.x, neckLeft.y);
-  path.bezierCurveTo(
-    neckLeft.x - shoulderSpan * 0.12,
-    neckLeft.y - shoulderSpan * 0.035,
-    outerLeftShoulder.x + shoulderSpan * 0.1,
-    outerLeftShoulder.y,
-    outerLeftShoulder.x,
-    outerLeftShoulder.y,
-  );
-  path.bezierCurveTo(
-    outerLeftShoulder.x - shoulderSpan * 0.025,
-    outerLeftShoulder.y + shoulderSpan * 0.12,
-    leftArmpit.x,
-    leftArmpit.y - shoulderSpan * 0.08,
-    leftArmpit.x,
-    leftArmpit.y,
-  );
-  path.bezierCurveTo(
-    leftArmpit.x + shoulderSpan * 0.01,
-    waistY - torsoHeight * 0.28,
-    leftWaist.x,
-    waistY - torsoHeight * 0.08,
-    leftWaist.x,
-    leftWaist.y,
-  );
-  path.bezierCurveTo(
-    leftWaist.x,
-    waistY + (hemY - waistY) * 0.38,
-    leftHem.x,
-    hemY - (hemY - waistY) * 0.18,
-    leftHem.x,
-    leftHem.y,
-  );
-  path.quadraticCurveTo(centerX, hemY + shoulderSpan * 0.055, rightHem.x, rightHem.y);
-  path.bezierCurveTo(
-    rightHem.x,
-    hemY - (hemY - waistY) * 0.18,
-    rightWaist.x,
-    waistY + (hemY - waistY) * 0.38,
-    rightWaist.x,
-    rightWaist.y,
-  );
-  path.bezierCurveTo(
-    rightWaist.x,
-    waistY - torsoHeight * 0.08,
-    rightArmpit.x - shoulderSpan * 0.01,
-    waistY - torsoHeight * 0.28,
-    rightArmpit.x,
-    rightArmpit.y,
-  );
-  path.bezierCurveTo(
-    rightArmpit.x,
-    rightArmpit.y - shoulderSpan * 0.08,
-    outerRightShoulder.x + shoulderSpan * 0.025,
-    outerRightShoulder.y + shoulderSpan * 0.12,
-    outerRightShoulder.x,
-    outerRightShoulder.y,
-  );
-  path.bezierCurveTo(
-    outerRightShoulder.x - shoulderSpan * 0.1,
-    outerRightShoulder.y,
-    neckRight.x + shoulderSpan * 0.12,
-    neckRight.y - shoulderSpan * 0.035,
-    neckRight.x,
-    neckRight.y,
-  );
-  path.quadraticCurveTo(neckBottom.x, neckBottom.y, neckLeft.x, neckLeft.y);
-  path.closePath();
-
-  return {
-    path,
-    bounds: {
-      left: Math.min(outerLeftShoulder.x, leftHem.x),
-      right: Math.max(outerRightShoulder.x, rightHem.x),
-      top: neckCenter.y,
-      bottom: hemY + shoulderSpan * 0.06,
-    },
-    neckCenter,
-    neckLeft,
-    neckRight,
-    neckBottom,
-    hemY,
-    shoulderSpan,
-  };
-}
-
-function drawBlouseDetails(
-  ctx: CanvasRenderingContext2D,
-  shape: TorsoShape,
-  color: string,
-): void {
-  const { neckCenter, neckLeft, neckRight, neckBottom, hemY, shoulderSpan } = shape;
-  const leftLapel = new Path2D();
-  leftLapel.moveTo(neckCenter.x - shoulderSpan * 0.025, neckCenter.y);
-  leftLapel.lineTo(neckLeft.x - shoulderSpan * 0.035, neckLeft.y);
-  leftLapel.lineTo(neckBottom.x - shoulderSpan * 0.035, neckBottom.y + shoulderSpan * 0.09);
-  leftLapel.lineTo(neckBottom.x - shoulderSpan * 0.015, neckBottom.y);
-  leftLapel.closePath();
-
-  const rightLapel = new Path2D();
-  rightLapel.moveTo(neckCenter.x + shoulderSpan * 0.025, neckCenter.y);
-  rightLapel.lineTo(neckRight.x + shoulderSpan * 0.035, neckRight.y);
-  rightLapel.lineTo(neckBottom.x + shoulderSpan * 0.035, neckBottom.y + shoulderSpan * 0.09);
-  rightLapel.lineTo(neckBottom.x + shoulderSpan * 0.015, neckBottom.y);
-  rightLapel.closePath();
-
-  ctx.save();
-  ctx.fillStyle = colorWithAlpha(adjustBrightness(color, 24), 0.76);
-  ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -55), 0.42);
-  ctx.lineWidth = 1.15;
-  ctx.fill(leftLapel);
-  ctx.stroke(leftLapel);
-  ctx.fill(rightLapel);
-  ctx.stroke(rightLapel);
-
-  ctx.beginPath();
-  ctx.moveTo(neckBottom.x, neckBottom.y + shoulderSpan * 0.055);
-  ctx.lineTo(neckBottom.x, hemY - shoulderSpan * 0.06);
-  ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -60), 0.3);
-  ctx.lineWidth = Math.max(1, shoulderSpan * 0.008);
-  ctx.stroke();
-
-  const buttons = 5;
-  const startY = neckBottom.y + shoulderSpan * 0.18;
-  const endY = hemY - shoulderSpan * 0.14;
-  const radius = Math.max(1.5, Math.min(2.8, shoulderSpan * 0.012));
-  for (let index = 0; index < buttons; index += 1) {
-    const y = startY + ((endY - startY) * index) / (buttons - 1);
-    ctx.beginPath();
-    ctx.arc(neckBottom.x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = colorWithAlpha(adjustBrightness(color, 54), 0.9);
-    ctx.fill();
-    ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -65), 0.48);
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawDrapeDetails(
-  ctx: CanvasRenderingContext2D,
-  shape: TorsoShape,
-  color: string,
-  kind: GarmentKind,
-): void {
-  const { bounds, neckBottom, hemY, shoulderSpan } = shape;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineWidth = Math.max(0.8, shoulderSpan * 0.006);
-  const lines = kind === 'night-dress' ? 7 : 4;
-  for (let index = 1; index <= lines; index += 1) {
-    const ratio = index / (lines + 1);
-    const topX = neckBottom.x + (ratio - 0.5) * shoulderSpan * 0.4;
-    const bottomX = bounds.left + (bounds.right - bounds.left) * ratio;
-    const gradient = ctx.createLinearGradient(0, neckBottom.y, 0, hemY);
-    gradient.addColorStop(0, colorWithAlpha(adjustBrightness(color, 34), 0.14));
-    gradient.addColorStop(1, colorWithAlpha(adjustBrightness(color, -64), 0.3));
-    ctx.strokeStyle = gradient;
-    ctx.beginPath();
-    ctx.moveTo(topX, neckBottom.y + shoulderSpan * 0.08);
-    ctx.bezierCurveTo(
-      topX + (ratio - 0.5) * shoulderSpan * 0.1,
-      neckBottom.y + (hemY - neckBottom.y) * 0.35,
-      bottomX - (ratio - 0.5) * shoulderSpan * 0.12,
-      neckBottom.y + (hemY - neckBottom.y) * 0.72,
-      bottomX,
-      hemY,
-    );
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawNeckline(
-  ctx: CanvasRenderingContext2D,
-  shape: TorsoShape,
-  color: string,
-  kind: GarmentKind,
-): void {
-  const { neckLeft, neckRight, neckBottom, shoulderSpan } = shape;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -58), 0.52);
-  ctx.lineWidth = Math.max(1.2, shoulderSpan * 0.012);
-  ctx.beginPath();
-  ctx.moveTo(neckLeft.x, neckLeft.y);
-  if (kind === 'sweetheart') {
-    ctx.bezierCurveTo(
-      neckLeft.x + shoulderSpan * 0.11,
-      neckLeft.y + shoulderSpan * 0.035,
-      neckBottom.x - shoulderSpan * 0.09,
-      neckBottom.y - shoulderSpan * 0.06,
-      neckBottom.x,
-      neckBottom.y,
-    );
-    ctx.bezierCurveTo(
-      neckBottom.x + shoulderSpan * 0.09,
-      neckBottom.y - shoulderSpan * 0.06,
-      neckRight.x - shoulderSpan * 0.11,
-      neckRight.y + shoulderSpan * 0.035,
-      neckRight.x,
-      neckRight.y,
-    );
-  } else if (kind === 'slip-dress') {
-    ctx.lineTo(neckBottom.x, neckBottom.y);
-    ctx.lineTo(neckRight.x, neckRight.y);
+  path.moveTo(sTop.x, sTop.y);
+  if (shortOnly) {
+    path.lineTo(eTop.x, eTop.y);
+    path.lineTo(eBot.x, eBot.y);
   } else {
-    ctx.quadraticCurveTo(neckBottom.x, neckBottom.y, neckRight.x, neckRight.y);
+    path.quadraticCurveTo(eTop.x, eTop.y, wTop.x, wTop.y);
+    path.lineTo(wBot.x, wBot.y);
+    path.quadraticCurveTo(eBot.x, eBot.y, sBot.x, sBot.y);
   }
-  ctx.stroke();
+  path.closePath();
+
+  ctx.save();
+  ctx.fillStyle = createFabricGradient(
+    ctx,
+    Math.min(sTop.x, wTop.x, sBot.x, wBot.x),
+    Math.max(sTop.x, wTop.x, sBot.x, wBot.x),
+    color,
+  );
+  ctx.fill(path);
+  ctx.strokeStyle = adjustBrightness(color, -45);
+  ctx.lineWidth = 1.4;
+  ctx.stroke(path);
+
+  if (ribbedCuff && !shortOnly) {
+    ctx.strokeStyle = adjustBrightness(color, -30);
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(wTop.x, wTop.y);
+    ctx.lineTo(wBot.x, wBot.y);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
-export function drawGarment2D(
+function drawBottomGarment(
   ctx: CanvasRenderingContext2D,
-  options: DrawGarmentOptions,
-): void {
-  const { pose, style, color, modelUrl, width, height } = options;
-  const kind = resolveGarmentKind(modelUrl);
-  const isDress = kind === 'night-dress' || kind === 'slip-dress';
-  const shape = createTorsoShape(pose, width, height, kind);
+  kind: 'cargo' | 'wide-pants' | 'skirt' | 'leggings' | 'shorts',
+  pose: PoseResult,
+  w: number,
+  h: number,
+  color: string,
+  colorName: string,
+  sizeMod: { widthScale: number; lengthScale: number },
+  yaw: number,
+) {
+  const sLh = toMirroredPoint(pose.leftHip, w, h);
+  const sRh = toMirroredPoint(pose.rightHip, w, h);
+  const hipLeft = sRh.x <= sLh.x ? sRh : sLh;
+  const hipRight = sRh.x <= sLh.x ? sLh : sRh;
 
-  const pLS = toCanvasPoint(pose.leftShoulder, width, height);
-  const pRS = toCanvasPoint(pose.rightShoulder, width, height);
-  const torsoCenterX = (pLS.x + pRS.x) / 2;
-  const shoulderSpan = shape.shoulderSpan;
-  const fallbackPoint = point(Number.NaN, Number.NaN);
-  const pLE = pose.leftElbow && (pose.leftElbow.visibility ?? 0) >= 0.25
-    ? toCanvasPoint(pose.leftElbow, width, height)
-    : fallbackPoint;
-  const pRE = pose.rightElbow && (pose.rightElbow.visibility ?? 0) >= 0.25
-    ? toCanvasPoint(pose.rightElbow, width, height)
-    : fallbackPoint;
-  const pLW = pose.leftWrist && (pose.leftWrist.visibility ?? 0) >= 0.25
-    ? toCanvasPoint(pose.leftWrist, width, height)
-    : fallbackPoint;
-  const pRW = pose.rightWrist && (pose.rightWrist.visibility ?? 0) >= 0.25
-    ? toCanvasPoint(pose.rightWrist, width, height)
-    : fallbackPoint;
+  const hipSpan = Math.max(55, Math.hypot(hipRight.x - hipLeft.x, hipRight.y - hipLeft.y));
+  const hipMid = mix(hipLeft, hipRight, 0.5);
 
-  if (!isDress) {
-    drawSleeve(ctx, pLS, pLE, pLW, torsoCenterX, shoulderSpan, style, color, kind);
-    drawSleeve(ctx, pRS, pRE, pRW, torsoCenterX, shoulderSpan, style, color, kind);
+  const lKneeLm = pose.allLandmarks?.[LANDMARK.LEFT_KNEE];
+  const rKneeLm = pose.allLandmarks?.[LANDMARK.RIGHT_KNEE];
+  const lAnkleLm = pose.allLandmarks?.[LANDMARK.LEFT_ANKLE];
+  const rAnkleLm = pose.allLandmarks?.[LANDMARK.RIGHT_ANKLE];
+
+  const defaultLegLen = hipSpan * (kind === 'shorts' ? 0.95 : kind === 'skirt' ? 1.55 : 2.55) * sizeMod.lengthScale;
+  const lKnee = lKneeLm && (lKneeLm.visibility ?? 0) > 0.25 ? toMirroredPoint(lKneeLm, w, h) : pt(hipLeft.x - 4, hipLeft.y + defaultLegLen * 0.52);
+  const rKnee = rKneeLm && (rKneeLm.visibility ?? 0) > 0.25 ? toMirroredPoint(rKneeLm, w, h) : pt(hipRight.x + 4, hipRight.y + defaultLegLen * 0.52);
+
+  const legLeftEnd =
+    kind === 'shorts'
+      ? mix(hipLeft, lKnee, 0.62)
+      : lAnkleLm && (lAnkleLm.visibility ?? 0) > 0.25
+        ? toMirroredPoint(lAnkleLm, w, h)
+        : pt(lKnee.x - 4, hipLeft.y + defaultLegLen);
+  const legRightEnd =
+    kind === 'shorts'
+      ? mix(hipRight, rKnee, 0.62)
+      : rAnkleLm && (rAnkleLm.visibility ?? 0) > 0.25
+        ? toMirroredPoint(rAnkleLm, w, h)
+        : pt(rKnee.x + 4, hipRight.y + defaultLegLen);
+
+  const waistPad = hipSpan * 0.16 * sizeMod.widthScale;
+  const wl = pt(hipLeft.x - waistPad, hipLeft.y - hipSpan * 0.12);
+  const wr = pt(hipRight.x + waistPad, hipRight.y - hipSpan * 0.12);
+
+  if (kind === 'skirt') {
+    const hemY = Math.max(legLeftEnd.y, legRightEnd.y) * 0.85 + hipMid.y * 0.15;
+    const flare = hipSpan * 0.42 * sizeMod.widthScale;
+    const path = new Path2D();
+    path.moveTo(wl.x, wl.y);
+    path.lineTo(wr.x, wr.y);
+    path.quadraticCurveTo(wr.x + flare * 0.7, (wl.y + hemY) / 2, wr.x + flare, hemY);
+    path.quadraticCurveTo(hipMid.x, hemY + 14, wl.x - flare, hemY);
+    path.quadraticCurveTo(wl.x - flare * 0.7, (wl.y + hemY) / 2, wl.x, wl.y);
+    path.closePath();
+    fillStyledFabric(ctx, path, wl.x - flare, wr.x + flare, wl.y, hemY, color, colorName, kind, yaw);
+    return;
   }
 
-  paintFabric(ctx, shape.path, shape.bounds, color, kind);
-  drawNeckline(ctx, shape, color, kind);
+  const legWidthFactor = kind === 'leggings' ? 0.22 : kind === 'shorts' ? 0.34 : kind === 'cargo' ? 0.42 : 0.44;
+  const legHalfW = hipSpan * legWidthFactor * sizeMod.widthScale;
+  const crotch = pt(hipMid.x, hipMid.y + hipSpan * 0.38);
 
-  if (kind === 'blouse') {
-    drawBlouseDetails(ctx, shape, color);
-  } else if (isDress) {
-    drawDrapeDetails(ctx, shape, color, kind);
-  } else if (kind === 'sweetheart') {
+  const path = new Path2D();
+  path.moveTo(wl.x, wl.y);
+  path.lineTo(wr.x, wr.y);
+  path.lineTo(legRightEnd.x + legHalfW * 0.75, legRightEnd.y);
+  path.lineTo(legRightEnd.x - legHalfW * 0.55, legRightEnd.y);
+  path.lineTo(crotch.x + 4, crotch.y);
+  path.lineTo(crotch.x - 4, crotch.y);
+  path.lineTo(legLeftEnd.x + legHalfW * 0.55, legLeftEnd.y);
+  path.lineTo(legLeftEnd.x - legHalfW * 0.75, legLeftEnd.y);
+  path.closePath();
+
+  const minX = Math.min(wl.x, legLeftEnd.x - legHalfW);
+  const maxX = Math.max(wr.x, legRightEnd.x + legHalfW);
+  const maxY = Math.max(legLeftEnd.y, legRightEnd.y);
+  fillStyledFabric(ctx, path, minX, maxX, wl.y, maxY, color, colorName, kind, yaw);
+
+  ctx.save();
+  ctx.clip(path);
+  ctx.fillStyle = adjustBrightness(color, -24);
+  ctx.fillRect(minX, wl.y, maxX - minX, Math.max(8, hipSpan * 0.1));
+
+  if (kind === 'cargo') {
+    const pocketW = Math.max(12, hipSpan * 0.22);
+    const pocketH = Math.max(16, hipSpan * 0.28);
+    ctx.fillStyle = adjustBrightness(color, -16);
+    ctx.strokeStyle = adjustBrightness(color, -42);
+    ctx.lineWidth = 1.3;
+    const py = mix(hipLeft, lKnee, 0.55).y;
+    ctx.fillRect(wl.x + 2, py, pocketW, pocketH);
+    ctx.strokeRect(wl.x + 2, py, pocketW, pocketH);
+    ctx.fillRect(wr.x - pocketW - 2, py, pocketW, pocketH);
+    ctx.strokeRect(wr.x - pocketW - 2, py, pocketW, pocketH);
+  }
+  ctx.restore();
+}
+
+/**
+ * Dibuja cualquier prenda de ropa en Canvas 2D anclada a los landmarks de MediaPipe.
+ */
+export function drawGarment2D(ctx: CanvasRenderingContext2D, options: DrawGarmentOptions): void {
+  const { pose, style, color, colorName = '', tallaCode, productName, category, modelUrl, width, height } = options;
+  const kind = resolveGarmentKind(modelUrl, productName, category);
+  const sizeMod = getSizeModifiers(tallaCode);
+
+  const yaw = Math.max(-0.8, Math.min(0.8, (pose.leftShoulder.z - pose.rightShoulder.z) * 2.2));
+
+  if (kind === 'cargo' || kind === 'wide-pants' || kind === 'skirt' || kind === 'leggings' || kind === 'shorts') {
+    drawBottomGarment(ctx, kind, pose, width, height, color, colorName, sizeMod, yaw);
+    return;
+  }
+
+  const sRs = toMirroredPoint(pose.rightShoulder, width, height);
+  const sLs = toMirroredPoint(pose.leftShoulder, width, height);
+  const sRh = toMirroredPoint(pose.rightHip, width, height);
+  const sLh = toMirroredPoint(pose.leftHip, width, height);
+
+  const shoulderLeft = sRs.x <= sLs.x ? sRs : sLs;
+  const shoulderRight = sRs.x <= sLs.x ? sLs : sRs;
+  const hipLeft = sRh.x <= sLh.x ? sRh : sLh;
+  const hipRight = sRh.x <= sLh.x ? sLh : sRh;
+
+  const shoulderSpan = Math.max(48, Math.hypot(shoulderRight.x - shoulderLeft.x, shoulderRight.y - shoulderLeft.y));
+  const torsoHeight = Math.max(
+    shoulderSpan * 1.12,
+    (hipLeft.y + hipRight.y) / 2 - (shoulderLeft.y + shoulderRight.y) / 2,
+  );
+
+  const isDress = kind === 'slip-dress' || kind === 'night-dress' || kind === 'shirt-dress' || kind === 'hoodie-dress';
+  const isLongOuter = kind === 'coat' || kind === 'kimono';
+  const isCropped = (productName || '').toLowerCase().includes('cropped') || kind === 'sports-bra';
+
+  const extraLength = isDress
+    ? torsoHeight * (kind === 'hoodie-dress' ? 0.42 : 0.72)
+    : isLongOuter
+      ? torsoHeight * 0.48
+      : isCropped
+        ? -torsoHeight * (kind === 'sports-bra' ? 0.52 : 0.24)
+        : torsoHeight * 0.08;
+
+  const padShoulder = shoulderSpan * (kind === 'oversize-tee' || kind === 'hoodie' || kind === 'bomber' ? 0.22 : 0.14) * sizeMod.widthScale;
+  const tl = pt(shoulderLeft.x - padShoulder, shoulderLeft.y - shoulderSpan * 0.06);
+  const tr = pt(shoulderRight.x + padShoulder, shoulderRight.y - shoulderSpan * 0.06);
+
+  const hipWidthPad = shoulderSpan * (isDress ? 0.34 : kind === 'oversize-tee' || kind === 'hoodie' ? 0.22 : 0.12) * sizeMod.widthScale;
+  const bl = pt(hipLeft.x - hipWidthPad, hipLeft.y + extraLength * sizeMod.lengthScale);
+  const br = pt(hipRight.x + hipWidthPad, hipRight.y + extraLength * sizeMod.lengthScale);
+
+  const neckCenter = mix(tl, tr, 0.5);
+  const neckW = shoulderSpan * (kind === 'slip-dress' || kind === 'sweetheart' ? 0.28 : 0.2);
+  const neckDrop = shoulderSpan * (kind === 'sweetheart' ? 0.22 : kind === 'vest' || kind === 'kimono' ? 0.28 : 0.13);
+
+  const hasSleeves =
+    style !== 'sin-mangas' &&
+    kind !== 'slip-dress' &&
+    kind !== 'night-dress' &&
+    kind !== 'vest' &&
+    kind !== 'sports-bra';
+
+  if (hasSleeves && pose.leftElbow && pose.rightElbow) {
+    const shortSleeve =
+      style === 'manga-corta' || kind === 'oversize-tee' || kind === 'dryfit-tee' || kind === 'sweetheart';
+    const flared = kind === 'sweetheart' || kind === 'kimono';
+    const ribbedCuff = kind === 'hoodie' || kind === 'bomber';
+    const sleeveBase = shoulderSpan * (kind === 'oversize-tee' || kind === 'hoodie' || kind === 'bomber' ? 0.19 : 0.14) * sizeMod.widthScale;
+
+    const rElbow = toMirroredPoint(pose.rightElbow, width, height);
+    const lElbow = toMirroredPoint(pose.leftElbow, width, height);
+    const rWrist = pose.rightWrist ? toMirroredPoint(pose.rightWrist, width, height) : undefined;
+    const lWrist = pose.leftWrist ? toMirroredPoint(pose.leftWrist, width, height) : undefined;
+
+    drawSleeveSegment(ctx, shoulderLeft, rElbow, rWrist, sleeveBase, sleeveBase * 0.85, sleeveBase * 0.65, color, shortSleeve, flared, ribbedCuff);
+    drawSleeveSegment(ctx, shoulderRight, lElbow, lWrist, sleeveBase, sleeveBase * 0.85, sleeveBase * 0.65, color, shortSleeve, flared, ribbedCuff);
+  }
+
+  if (kind === 'hoodie' || kind === 'hoodie-dress') {
+    const hoodPath = new Path2D();
+    hoodPath.moveTo(neckCenter.x - neckW * 1.15, tl.y + 4);
+    hoodPath.quadraticCurveTo(neckCenter.x, tl.y - shoulderSpan * 0.28, neckCenter.x + neckW * 1.15, tr.y + 4);
+    hoodPath.closePath();
     ctx.save();
-    ctx.strokeStyle = colorWithAlpha(adjustBrightness(color, -58), 0.22);
-    ctx.lineWidth = 0.9;
-    for (let index = -3; index <= 3; index += 1) {
-      ctx.beginPath();
-      ctx.moveTo(shape.neckBottom.x, shape.neckBottom.y + shoulderSpan * 0.02);
-      ctx.quadraticCurveTo(
-        shape.neckBottom.x + index * shoulderSpan * 0.04,
-        shape.neckBottom.y + shoulderSpan * 0.16,
-        shape.neckBottom.x + index * shoulderSpan * 0.075,
-        shape.neckBottom.y + shoulderSpan * 0.3,
-      );
-      ctx.stroke();
-    }
+    ctx.fillStyle = adjustBrightness(color, -22);
+    ctx.fill(hoodPath);
+    ctx.strokeStyle = adjustBrightness(color, -45);
+    ctx.stroke(hoodPath);
     ctx.restore();
+  }
+
+  const bodyPath = new Path2D();
+  bodyPath.moveTo(tl.x, tl.y);
+  bodyPath.lineTo(neckCenter.x - neckW, tl.y);
+
+  if (kind === 'sweetheart') {
+    bodyPath.quadraticCurveTo(neckCenter.x - neckW * 0.45, neckCenter.y + neckDrop * 0.6, neckCenter.x, neckCenter.y + neckDrop * 0.9);
+    bodyPath.quadraticCurveTo(neckCenter.x + neckW * 0.45, neckCenter.y + neckDrop * 0.6, neckCenter.x + neckW, tr.y);
+  } else {
+    bodyPath.quadraticCurveTo(neckCenter.x, neckCenter.y + neckDrop, neckCenter.x + neckW, tr.y);
+  }
+
+  bodyPath.lineTo(tr.x, tr.y);
+  bodyPath.quadraticCurveTo(mix(tr, br, 0.45).x - shoulderSpan * 0.04, mix(tr, br, 0.45).y, br.x, br.y);
+  bodyPath.quadraticCurveTo(mix(bl, br, 0.5).x, Math.max(bl.y, br.y) + 8, bl.x, bl.y);
+  bodyPath.quadraticCurveTo(mix(tl, bl, 0.45).x + shoulderSpan * 0.04, mix(tl, bl, 0.45).y, tl.x, tl.y);
+  bodyPath.closePath();
+
+  const minX = Math.min(tl.x, bl.x);
+  const maxX = Math.max(tr.x, br.x);
+  const minY = Math.min(tl.y, tr.y);
+  const maxY = Math.max(bl.y, br.y);
+
+  fillStyledFabric(ctx, bodyPath, minX, maxX, minY, maxY, color, colorName, kind, yaw);
+
+  ctx.save();
+  ctx.clip(bodyPath);
+
+  if (kind === 'blouse' || kind === 'shirt-dress' || kind === 'coat' || kind === 'vest') {
+    ctx.strokeStyle = adjustBrightness(color, -32);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(neckCenter.x, neckCenter.y + neckDrop * 0.7);
+    ctx.lineTo(neckCenter.x, maxY - 12);
+    ctx.stroke();
+
+    ctx.fillStyle = '#F6F3EB';
+    const numBtns = kind === 'vest' ? 4 : 6;
+    for (let i = 0; i < numBtns; i++) {
+      const by = neckCenter.y + neckDrop + i * ((maxY - neckCenter.y - neckDrop - 18) / numBtns);
+      ctx.beginPath();
+      ctx.arc(neckCenter.x, by, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (kind === 'bomber' || kind === 'windbreaker') {
+    ctx.strokeStyle = '#9CA3AF';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(neckCenter.x, neckCenter.y + neckDrop * 0.7);
+    ctx.lineTo(neckCenter.x, maxY);
+    ctx.stroke();
+  }
+
+  if (kind === 'hoodie' || kind === 'hoodie-dress') {
+    const pw = shoulderSpan * 0.56;
+    const ph = torsoHeight * 0.24;
+    const py = maxY - ph - 14;
+    ctx.fillStyle = adjustBrightness(color, -14);
+    ctx.strokeStyle = adjustBrightness(color, -36);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(neckCenter.x - pw / 2, py, pw, ph, 10);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  if (kind === 'sports-bra') {
+    ctx.fillStyle = adjustBrightness(color, -28);
+    ctx.fillRect(minX, maxY - 14, maxX - minX, 16);
+  }
+
+  if (kind === 'kimono') {
+    const waistY = mix(neckCenter, pt(neckCenter.x, maxY), 0.45).y;
+    ctx.fillStyle = adjustBrightness(color, -30);
+    ctx.fillRect(minX, waistY, maxX - minX, 12);
+  }
+
+  ctx.restore();
+
+  if (kind === 'set-shirt') {
+    drawBottomGarment(ctx, 'wide-pants', pose, width, height, color, colorName, sizeMod, yaw);
   }
 }

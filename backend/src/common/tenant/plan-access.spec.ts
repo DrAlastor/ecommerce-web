@@ -44,7 +44,7 @@ describe('Plan efectivo administrado por SaaS', () => {
     const metadata = JSON.parse(realFs.readFileSync('data/tenants_saas_meta.json', 'utf8'));
     const plans = JSON.parse(realFs.readFileSync('data/saas_plans.json', 'utf8'));
     mockFiles(companies, metadata, plans);
-    for (const [tenant, ia, ml] of [['dressly', true, true], ['urbanly', true, false], ['aura-sport', true, true]] as const) {
+    for (const [tenant, ia, ml] of [['dressly', true, true], ['urbanly', true, true], ['aura-sport', true, true]] as const) {
       tenantStorage.run({ tenantId: tenant }, () => {
         expect(planAllowsFunction('Gestionar reportes qbe')).toBe(ia);
         expect(planAllowsFunction('Gestionar reportes por voz')).toBe(ia);

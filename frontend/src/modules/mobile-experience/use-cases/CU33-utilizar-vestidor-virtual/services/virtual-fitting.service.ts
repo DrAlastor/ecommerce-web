@@ -30,4 +30,22 @@ export const virtualFittingService = {
     });
     return response.data;
   },
+
+  /** Prueba virtual mediante fotografía o captura de cámara con IA (Gemini Nano Banana) */
+  async tryOnPhoto(payload: {
+    personImage: string;
+    garmentImage?: string;
+    variantId?: number;
+    productId?: number;
+    category?: string;
+  }): Promise<{ resultImageUrl: string; modelUsed: string; category: string }> {
+    const response = await api.post<{
+      resultImageUrl: string;
+      modelUsed: string;
+      category: string;
+    }>('/virtual-fitting/try-on-photo', payload, {
+      timeout: 125000,
+    });
+    return response.data;
+  },
 };

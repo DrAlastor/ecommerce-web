@@ -16,7 +16,7 @@
     "limite_productos": 100,
     "permite_offline": true,
     "permite_ia_reportes": false,
-    "permite_ml_analytics": false,
+    "permite_ml_analytics": true,
     "fecha_creacion": "2026-01-01T12:00:00.000Z",
     "fecha_modificacion": "2026-01-01T12:00:00.000Z",
     "activo": true
@@ -38,7 +38,7 @@
     "limite_productos": 1000,
     "permite_offline": true,
     "permite_ia_reportes": false,
-    "permite_ml_analytics": false,
+    "permite_ml_analytics": true,
     "fecha_creacion": "2026-01-01T12:00:00.000Z",
     "fecha_modificacion": "2026-01-01T12:00:00.000Z",
     "activo": true
@@ -60,7 +60,7 @@
     "limite_productos": 5000,
     "permite_offline": true,
     "permite_ia_reportes": true,
-    "permite_ml_analytics": false,
+    "permite_ml_analytics": true,
     "fecha_creacion": "2026-01-01T12:00:00.000Z",
     "fecha_modificacion": "2026-01-01T12:00:00.000Z",
     "activo": true

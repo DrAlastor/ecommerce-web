@@ -5,7 +5,34 @@
  * @responsabilidad Define los contratos de datos intercambiados entre la interfaz, los servicios y el backend.
  * @secuencia Cliente -> vestidor virtual -> controlador de experiencia -> servicios de cámara y renderizado -> Producto/Variante/Recursos 3D.
  */
-import { IsInt, IsPositive } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsPositive, IsString } from 'class-validator';
+
+/**
+ * DTO para prueba virtual de prenda mediante fotografía (fal.ai Virtual Try-On).
+ */
+export class TryOnPhotoDto {
+  @IsString()
+  @IsNotEmpty()
+  personImage: string;
+
+  @IsOptional()
+  @IsString()
+  garmentImage?: string;
+
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  variantId?: number;
+
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  productId?: number;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+}
 
 /**
  * DTO para registrar interacción de vestidor virtual.

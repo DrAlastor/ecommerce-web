@@ -31,6 +31,17 @@ export function useVirtualFitting() {
   // ── Talla y color seleccionados ──
   const [selectedTallaId, setSelectedTallaId] = useState<number | null>(null);
   const [selectedColorId, setSelectedColorId] = useState<number | null>(null);
+  const [lastSelectionSource, setLastSelectionSource] = useState<'talla' | 'color'>('color');
+
+  const handleSelectTalla = useCallback((idTalla: number) => {
+    setLastSelectionSource('talla');
+    setSelectedTallaId(idTalla);
+  }, []);
+
+  const handleSelectColor = useCallback((idColor: number) => {
+    setLastSelectionSource('color');
+    setSelectedColorId(idColor);
+  }, []);
 
   // ── Fase de la experiencia ──
   const [phase, setPhase] = useState<FittingPhase>('loading');
@@ -116,6 +127,12 @@ export function useVirtualFitting() {
 
     if (exactMatch) {
       setSelectedVariant(exactMatch);
+    } else if (lastSelectionSource === 'talla') {
+      const tallaMatch = arData.variantes.find((v) => v.talla.id_talla === selectedTallaId);
+      if (tallaMatch) {
+        setSelectedVariant(tallaMatch);
+        setSelectedColorId(tallaMatch.color.id_color);
+      }
     } else {
       const colorMatch = arData.variantes.find((v) => v.color.id_color === selectedColorId);
       if (colorMatch) {
@@ -123,7 +140,7 @@ export function useVirtualFitting() {
         setSelectedTallaId(colorMatch.talla.id_talla);
       }
     }
-  }, [arData, selectedTallaId, selectedColorId]);
+  }, [arData, selectedTallaId, selectedColorId, lastSelectionSource]);
 
   /** Registrar interacción una sola vez al iniciar la experiencia */
   useEffect(() => {
@@ -160,27 +177,15 @@ export function useVirtualFitting() {
   /** Variante actualmente visualizable */
   const currentVariant = useMemo(() => selectedVariant, [selectedVariant]);
 
-  /** Tallas disponibles filtradas por color seleccionado */
+  /** Todas las tallas disponibles del producto */
   const availableTallasForColor = useMemo(() => {
-    if (!arData || selectedColorId === null) return arData?.tallas_disponibles || [];
-    const tallasConVariante = new Set(
-      arData.variantes
-        .filter((v) => v.color.id_color === selectedColorId)
-        .map((v) => v.talla.id_talla),
-    );
-    return (arData.tallas_disponibles || []).filter((t) => tallasConVariante.has(t.id_talla));
-  }, [arData, selectedColorId]);
+    return arData?.tallas_disponibles || [];
+  }, [arData]);
 
-  /** Colores disponibles filtrados por talla seleccionada */
+  /** Todos los colores disponibles del producto */
   const availableColoresForTalla = useMemo(() => {
-    if (!arData || selectedTallaId === null) return arData?.colores_disponibles || [];
-    const coloresConVariante = new Set(
-      arData.variantes
-        .filter((v) => v.talla.id_talla === selectedTallaId)
-        .map((v) => v.color.id_color),
-    );
-    return (arData.colores_disponibles || []).filter((c) => coloresConVariante.has(c.id_color));
-  }, [arData, selectedTallaId]);
+    return arData?.colores_disponibles || [];
+  }, [arData]);
 
   return {
     // Datos del producto
@@ -193,8 +198,8 @@ export function useVirtualFitting() {
     // Selección
     selectedTallaId,
     selectedColorId,
-    setSelectedTallaId,
-    setSelectedColorId,
+    setSelectedTallaId: handleSelectTalla,
+    setSelectedColorId: handleSelectColor,
     availableTallasForColor,
     availableColoresForTalla,
 

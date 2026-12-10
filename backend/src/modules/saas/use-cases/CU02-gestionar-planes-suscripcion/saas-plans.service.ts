@@ -54,7 +54,7 @@ export class SaasPlansService {
       limite_productos: 100,
       permite_offline: true,
       permite_ia_reportes: false,
-      permite_ml_analytics: false,
+      permite_ml_analytics: true,
       fecha_creacion: new Date().toISOString(),
       fecha_modificacion: new Date().toISOString(),
       activo: true,
@@ -76,7 +76,7 @@ export class SaasPlansService {
       limite_productos: 1000,
       permite_offline: true,
       permite_ia_reportes: false,
-      permite_ml_analytics: false,
+      permite_ml_analytics: true,
       fecha_creacion: new Date().toISOString(),
       fecha_modificacion: new Date().toISOString(),
       activo: true,
@@ -98,7 +98,7 @@ export class SaasPlansService {
       limite_productos: 5000,
       permite_offline: true,
       permite_ia_reportes: true,
-      permite_ml_analytics: false,
+      permite_ml_analytics: true,
       fecha_creacion: new Date().toISOString(),
       fecha_modificacion: new Date().toISOString(),
       activo: true,
@@ -238,7 +238,7 @@ export class SaasPlansService {
       } finally {
         try {
           await client.end();
-        } catch {}
+        } catch { }
       }
     }
     return this.loadLocalPlans();
@@ -334,7 +334,7 @@ export class SaasPlansService {
       } finally {
         try {
           await client.end();
-        } catch {}
+        } catch { }
       }
     }
 
@@ -466,7 +466,7 @@ export class SaasPlansService {
       } finally {
         try {
           await client.end();
-        } catch {}
+        } catch { }
       }
     }
 
@@ -534,7 +534,7 @@ export class SaasPlansService {
       } finally {
         try {
           await client.end();
-        } catch {}
+        } catch { }
       }
     }
 

@@ -1,0 +1,156 @@
+.photo-tryon-panel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 440px;
+  display: flex;
+  flex-direction: column;
+  background: #141416;
+  border-radius: 16px;
+  overflow: hidden;
+  color: #f8f6f2;
+}
+
+.photo-tryon-stage {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, #222024 0%, #111013 100%);
+  overflow: hidden;
+}
+
+.photo-tryon-preview {
+  max-width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  display: block;
+}
+
+.photo-tryon-empty {
+  text-align: center;
+  max-width: 380px;
+  padding: 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.photo-tryon-empty-icon {
+  color: #c4956a;
+}
+
+.photo-tryon-empty h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.photo-tryon-empty p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #b7b0a6;
+  line-height: 1.45;
+}
+
+.photo-tryon-loading-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 12, 14, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  color: #fff;
+  font-weight: 600;
+  z-index: 5;
+}
+
+.photo-tryon-loading-overlay small {
+  color: #c4956a;
+  font-weight: 500;
+}
+
+.photo-tryon-result-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  background: rgba(20, 20, 22, 0.82);
+  border: 1px solid rgba(196, 149, 106, 0.45);
+  color: #f4d6b5;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.photo-tryon-error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  background: rgba(185, 28, 28, 0.18);
+  border-top: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+  font-size: 0.82rem;
+}
+
+.photo-tryon-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.85rem 1rem;
+  background: #1b1a1e;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.btn-photo-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.52rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3efe9;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+
+.btn-photo-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.btn-photo-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1.15rem;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, #c4956a 0%, #9f7045 100%);
+  color: #fff;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.btn-photo-primary:disabled,
+.btn-photo-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

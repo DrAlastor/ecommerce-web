@@ -64,6 +64,8 @@ export const VirtualFittingPage: React.FC = () => {
   const [currentReceipt, setCurrentReceipt] = useState<ReservationReceipt | null>(null);
 
   const isEmbedded = new URLSearchParams(window.location.search).get('embedded') === 'true';
+  const tenantMatch = window.location.pathname.match(/^\/(?:store|tenant)\/([^/]+)/i);
+  const currentTenant = tenantMatch?.[1] || localStorage.getItem('tenantKey') || 'dressly';
 
   const handleExit = () => {
     if (isEmbedded && (window as any).ReactNativeWebView) {
@@ -77,7 +79,7 @@ export const VirtualFittingPage: React.FC = () => {
     if (isEmbedded && (window as any).ReactNativeWebView) {
       (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: 'GO_BACK' }));
     } else {
-      navigate(productId ? `/product/${productId}` : '/catalog');
+      navigate(productId ? `/store/${currentTenant}/product/${productId}` : `/store/${currentTenant}/catalog`);
     }
   };
 
@@ -195,6 +197,9 @@ export const VirtualFittingPage: React.FC = () => {
                 garmentTransform3D={garmentTransform3D}
                 poseResult={poseResult}
                 currentVariant={currentVariant}
+                productId={arData.producto.id_producto}
+                productName={arData.producto.nombre}
+                category={arData.producto.categoria}
                 trackingLost={trackingLost}
                 showDebugLandmarks={showDebugLandmarks}
                 onRequestPermissionAgain={startFitting}

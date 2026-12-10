@@ -37,24 +37,7 @@ export const VariantPanel: React.FC<VariantPanelProps> = ({
 }) => {
   const stock = selectedVariant?.total_stock ?? 0;
   const inStock = stock > 0;
-
-  const isAllowedFittingColor = (nombre: string) => {
-    const n = nombre.toLowerCase();
-    return (
-      n.includes('blanco') ||
-      n.includes('marfil') ||
-      n.includes('crema') ||
-      n.includes('beige') ||
-      n.includes('marron') ||
-      n.includes('marrón') ||
-      n.includes('moca') ||
-      n.includes('mocha') ||
-      n.includes('negro')
-    ) && !n.includes('rosa') && !n.includes('azul') && !n.includes('verde') && !n.includes('rojo');
-  };
-
-  const visibleColores = colores.filter((c) => isAllowedFittingColor(c.nombre));
-  const finalColores = visibleColores.length > 0 ? visibleColores : colores;
+  const finalColores = colores;
 
   return (
     <div className="fitting-variant-panel">
@@ -120,7 +103,7 @@ export const VariantPanel: React.FC<VariantPanelProps> = ({
         </div>
       </div>
 
-      {/* Selector de Colores (Restringido a Beige, Blanco, Marrón, Negro) */}
+      {/* Selector de Colores */}
       <div className="panel-selector-group">
         <div className="selector-label-row">
           <label className="selector-label">Color</label>
@@ -152,7 +135,7 @@ export const VariantPanel: React.FC<VariantPanelProps> = ({
       <div className="panel-status-box">
         <div className="status-row-item">
           <Sparkles size={16} className="status-icon-brand" />
-          <span>Modelo 3D y RA activados en esta variante</span>
+          <span>Probador AR en vivo e IA activados en esta variante</span>
         </div>
         <div className="status-row-item">
           <Package size={16} className={inStock ? 'status-icon-stock' : 'status-icon-nostock'} />

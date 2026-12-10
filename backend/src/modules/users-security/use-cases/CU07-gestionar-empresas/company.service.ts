@@ -60,7 +60,7 @@ export class CompanyService {
       ciudad_nombre: 'Santa Cruz de la Sierra',
       direccion: 'Av. San Martín #450, Equipetrol',
       estado: 'ACTIVO',
-      logo_url: '/logo.jpg',
+      logo_url: '/logo-dressly.jpg',
       fecha_modificacion: new Date().toISOString(),
       plan_id: 'plan-enterprise',
       plan_nombre: 'Plan Premium',

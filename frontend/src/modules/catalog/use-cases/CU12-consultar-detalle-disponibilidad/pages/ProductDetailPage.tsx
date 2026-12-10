@@ -180,16 +180,21 @@ export const ProductDetailPage: React.FC = () => {
               onOpenSizeGuide={() => setIsSizeGuideOpen(true)}
             />
 
-            {/* Acceso directo a Vestidor Virtual 3D / RA (CU25) - Se conserva visible sin importar el color elegido */}
+            {/* Acceso directo a Vestidor Virtual AR e IA (CU25) - Solo prendas de vestir (sin accesorios/bolsos/calzado) */}
             <VirtualFittingBadge
               model3dUrl={active3DModelUrl}
-              isVisible={has3DModel}
+              isVisible={Boolean(
+                product &&
+                  !/accesorio|bolso|cartera|mochila|clutch|tote|zapato|zapatilla|sandalia|mocasin|calzado|bota|gafa|lente|cinturon|gorra|sombrero|reloj|joya/i.test(
+                    `${product.categoria?.nombre || ''} ${product.nombre || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+                  ),
+              )}
               onOpenFitting={() => {
                 const params = new URLSearchParams();
                 if (selectedTallaId) params.set('talla', String(selectedTallaId));
                 if (selectedColorId) params.set('color', String(selectedColorId));
                 const qs = params.toString() ? `?${params.toString()}` : '';
-                navigate(`/virtual-fitting/${product.id_producto}${qs}`);
+                navigate(`/store/${currentTenant}/virtual-fitting/${product.id_producto}${qs}`);
               }}
             />
 

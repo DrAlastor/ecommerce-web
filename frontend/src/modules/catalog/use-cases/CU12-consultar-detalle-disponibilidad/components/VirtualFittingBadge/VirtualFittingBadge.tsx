@@ -30,10 +30,10 @@ export const VirtualFittingBadge: React.FC<VirtualFittingBadgeProps> = ({
       <div className="fitting-text-col">
         <div className="fitting-headline">
           <Sparkles size={14} />
-          <strong>Vestidor Virtual Disponible</strong>
+          <strong>Vestidor Virtual AR e IA</strong>
         </div>
         <p>
-          Esta prenda cuenta con un modelo tridimensional de alta precisión. Pruébala en tu avatar o visualízala en 360°.
+          Pruébate esta prenda en tiempo real con tu cámara o sube una foto para ver cómo te queda con IA.
         </p>
       </div>
       <button
@@ -41,7 +41,7 @@ export const VirtualFittingBadge: React.FC<VirtualFittingBadgeProps> = ({
         className="btn-launch-fitting"
         onClick={onOpenFitting}
       >
-        <span>Probar en 3D</span>
+        <span>Probar en AR / Foto</span>
         <ArrowRight size={15} />
       </button>
     </div>

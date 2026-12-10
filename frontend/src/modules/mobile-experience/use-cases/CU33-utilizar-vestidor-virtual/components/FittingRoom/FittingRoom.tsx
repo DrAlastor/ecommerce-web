@@ -5,10 +5,10 @@
  * @responsabilidad Implementa una parte reutilizable de la interfaz de Frontend web y comunica eventos al controlador de presentación.
  * @secuencia Cliente -> vestidor virtual -> controlador de experiencia -> servicios de cámara y renderizado -> Producto/Variante/Recursos 3D.
  */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { WebcamCanvas } from '../WebcamCanvas/WebcamCanvas';
 import { GarmentOverlay } from '../GarmentOverlay/GarmentOverlay';
-import { ThreeGarmentCanvas } from '../ThreeGarmentCanvas/ThreeGarmentCanvas';
+import { PhotoTryOnPanel } from '../PhotoTryOnPanel/PhotoTryOnPanel';
 import type {
   GarmentTransform,
   Garment3DTransform,
@@ -16,7 +16,7 @@ import type {
   WebcamStatus,
   PoseResult,
 } from '../../types/virtual-fitting.types';
-import { CameraOff, ShieldAlert, Sparkles, Box, Image as ImageIcon } from 'lucide-react';
+import { CameraOff, ShieldAlert, Sparkles, Camera, Image as ImageIcon } from 'lucide-react';
 import './FittingRoom.css';
 
 interface FittingRoomProps {
@@ -27,9 +27,12 @@ interface FittingRoomProps {
   startDetection: (video: HTMLVideoElement) => void;
   setGarmentDimensions: (width: number, height: number) => void;
   garmentTransform: GarmentTransform | null;
-  garmentTransform3D: Garment3DTransform | null;
+  garmentTransform3D?: Garment3DTransform | null;
   poseResult?: PoseResult | null;
   currentVariant: ArVariant | null;
+  productId?: number;
+  productName?: string;
+  category?: string;
   trackingLost: boolean;
   showDebugLandmarks: boolean;
   onRequestPermissionAgain?: () => void;
@@ -48,18 +51,51 @@ export const FittingRoom: React.FC<FittingRoomProps> = ({
   startDetection,
   setGarmentDimensions,
   garmentTransform,
-  garmentTransform3D,
   poseResult,
   currentVariant,
+  productId,
+  productName,
+  category,
   trackingLost,
   showDebugLandmarks,
   onRequestPermissionAgain,
 }) => {
-  const [renderMode, setRenderMode] = useState<'3d' | '2d'>('3d');
+  const [renderMode, setRenderMode] = useState<'ar-live' | 'photo-ai'>('ar-live');
+  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const [videoDims, setVideoDims] = useState<{ width: number; height: number }>({
     width: 640,
     height: 480,
   });
+
+  const handleSetVideoElement = React.useCallback(
+    (el: HTMLVideoElement | null) => {
+      localVideoRef.current = el;
+      setVideoElement(el);
+    },
+    [setVideoElement],
+  );
+
+  const handleCaptureForAi = () => {
+    const video = localVideoRef.current;
+    if (!video || video.readyState < 2) {
+      setRenderMode('photo-ai');
+      return;
+    }
+    const w = video.videoWidth || 640;
+    const h = video.videoHeight || 480;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, w, h);
+      setCapturedPhoto(canvas.toDataURL('image/jpeg', 0.9));
+    }
+    setRenderMode('photo-ai');
+  };
 
   const handleDimensionsChange = React.useCallback((w: number, h: number) => {
     if (w > 0 && h > 0) {
@@ -104,65 +140,63 @@ export const FittingRoom: React.FC<FittingRoomProps> = ({
       )}
 
       {/* Stream de video activo y prenda en RA */}
-      <div className="fitting-viewport-media">
+      <div className="fitting-viewport-media" style={{ display: renderMode === 'ar-live' ? 'block' : 'none' }}>
         <WebcamCanvas
-          setVideoElement={setVideoElement}
+          setVideoElement={handleSetVideoElement}
           setDebugCanvas={setDebugCanvas}
           onVideoReady={startDetection}
           onDimensionsChange={handleDimensionsChange}
           showDebugLandmarks={showDebugLandmarks}
         />
 
-        {/* 1. Modo 3D Espacial con Three.js (Rotación Yaw, Pitch, Roll) */}
-        {renderMode === '3d' && (
-          <ThreeGarmentCanvas
-            transform3D={garmentTransform3D}
-            variant={currentVariant}
-            trackingLost={trackingLost}
-            poseResult={poseResult}
-            videoWidth={videoDims.width}
-            videoHeight={videoDims.height}
-          />
-        )}
+        {/* AR en Vivo Canvas 2D anatómico por prenda, color y talla */}
+        <GarmentOverlay
+          transform={garmentTransform}
+          variant={currentVariant}
+          productName={productName}
+          category={category}
+          poseResult={poseResult}
+          trackingLost={trackingLost}
+          videoWidth={videoDims.width}
+          videoHeight={videoDims.height}
+        />
 
-        {/* 2. Modo 2D Dinámico Anatómico con Mangas o Foto Catálogo */}
-        {renderMode === '2d' && (
-          <GarmentOverlay
-            transform={garmentTransform}
-            variant={currentVariant}
-            poseResult={poseResult}
-            trackingLost={trackingLost}
-            videoWidth={videoDims.width}
-            videoHeight={videoDims.height}
-          />
-        )}
-
-        {/* Selector de Modo 3D vs 2D en cabecera de la cámara */}
+        {/* Selector de Modo AR en Vivo vs Foto con IA */}
         <div className="fitting-mode-toggle-bar">
           <button
             type="button"
-            className={`btn-mode-toggle ${renderMode === '3d' ? 'active' : ''}`}
-            onClick={() => setRenderMode('3d')}
-            title="Vista 3D con rotación de cuerpo y perfil (Three.js)"
+            className="btn-mode-toggle active"
+            onClick={() => setRenderMode('ar-live')}
+            title="Realidad Aumentada en vivo con malla elástica sobre el cuerpo"
           >
-            <Box size={14} />
-            <span>Modo 3D Espacial</span>
+            <Camera size={14} />
+            <span>AR en Vivo</span>
           </button>
           <button
             type="button"
-            className={`btn-mode-toggle ${renderMode === '2d' ? 'active' : ''}`}
-            onClick={() => setRenderMode('2d')}
-            title="Vista plana con fotografía de catálogo"
+            className="btn-mode-toggle"
+            onClick={() => setRenderMode('photo-ai')}
+            title="Sube una foto o toma una captura para probarte la prenda con IA"
           >
             <ImageIcon size={14} />
-            <span>Vista Foto 2D</span>
+            <span>Probar en Foto (IA)</span>
+          </button>
+          <button
+            type="button"
+            className="btn-mode-toggle"
+            onClick={handleCaptureForAi}
+            title="Capturar toma actual de la cámara y probar con IA"
+            style={{ backgroundColor: 'rgba(196, 149, 106, 0.9)', color: '#fff', borderColor: '#C4956A' }}
+          >
+            <Sparkles size={14} />
+            <span>Capturar y probar con IA</span>
           </button>
         </div>
 
         {/* Marca de agua / Badge RA */}
         <div className="fitting-ar-active-badge">
           <Sparkles size={13} />
-          <span>{renderMode === '3d' ? '3D VIRTUAL FITTING' : 'REALIDAD AUMENTADA EN VIVO'}</span>
+          <span>REALIDAD AUMENTADA EN VIVO</span>
         </div>
 
         {/* Disclaimer inferior (RN-M6-12) */}
@@ -170,6 +204,37 @@ export const FittingRoom: React.FC<FittingRoomProps> = ({
           <span>Representación visual interactiva en tiempo real</span>
         </div>
       </div>
+
+      {renderMode === 'photo-ai' && (
+        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', padding: '0.5rem', background: '#141416' }}>
+            <button
+              type="button"
+              className="btn-mode-toggle"
+              onClick={() => setRenderMode('ar-live')}
+            >
+              <Camera size={14} />
+              <span>AR en Vivo</span>
+            </button>
+            <button
+              type="button"
+              className="btn-mode-toggle active"
+              onClick={() => setRenderMode('photo-ai')}
+            >
+              <ImageIcon size={14} />
+              <span>Probar en Foto (IA)</span>
+            </button>
+          </div>
+          <PhotoTryOnPanel
+            productId={productId}
+            productName={productName}
+            category={category}
+            variant={currentVariant}
+            initialPersonImage={capturedPhoto}
+            onBackToLive={() => setRenderMode('ar-live')}
+          />
+        </div>
+      )}
     </div>
   );
 };
