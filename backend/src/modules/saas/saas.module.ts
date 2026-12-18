@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -30,11 +30,13 @@ import { SaasSuperAdminGuard } from './guards/saas-superadmin.guard.js';
   imports: [
     PrismaModule,
     ConfigModule,
-    UsersSecurityModule,
+    forwardRef(() => UsersSecurityModule),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET', 'fashionstore-super-secret-jwt-key'),
+        secret:
+          configService.get<string>('SAAS_JWT_SECRET') ||
+          configService.getOrThrow<string>('JWT_SECRET'),
         signOptions: {
           expiresIn: '24h',
         },

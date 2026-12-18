@@ -293,7 +293,16 @@ export class ReturnsService {
   /**
    * Obtiene la lista completa de devoluciones para Staff / Administradores con paginación y filtros.
    */
-  async getAllReturns(query: QueryReturnsDto) {
+  private assertStaff(user?: any): void {
+    const roleName = String(user?.rol?.nombre ?? user?.rol ?? '').toLowerCase().trim();
+    const isStaff = user?.id_rol === 1 || (roleName !== '' && roleName !== 'cliente');
+    if (!isStaff) {
+      throw new ForbiddenException('Esta operación requiere permisos de personal autorizado.');
+    }
+  }
+
+  async getAllReturns(query: QueryReturnsDto, user?: any) {
+    if (user) this.assertStaff(user);
     const { estado, search, page = 1, limit = 10 } = query;
     const skip = (page - 1) * limit;
 
@@ -422,6 +431,7 @@ export class ReturnsService {
    * Si se aprueba ('procesada'), se reingresa automáticamente el stock a la sucursal.
    */
   async updateReturnStatus(id: number, dto: UpdateReturnStatusDto, staffUser: any, ip?: string) {
+    this.assertStaff(staffUser);
     const devolucion = await this.prisma.devolucion.findUnique({
       where: { id_devolucion: id },
       include: {
@@ -560,7 +570,8 @@ export class ReturnsService {
   /**
    * Busca ventas por código de factura, comprobante o ID para registrar una devolución rápida en tienda.
    */
-  async lookupSaleForReturn(term: string) {
+  async lookupSaleForReturn(term: string, user?: any) {
+    if (user) this.assertStaff(user);
     if (!term || term.trim().length === 0) {
       throw new BadRequestException('Debes ingresar un número de comprobante, factura o ID.');
     }

@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module.js';
+import { SaasModule } from '../saas/saas.module.js';
 import { UsuariosController } from './use-cases/CU04-gestionar-usuarios/usuarios.controller.js';
 import { UsuariosService } from './use-cases/CU04-gestionar-usuarios/usuarios.service.js';
 import { BitacoraService } from './shared/services/bitacora.service.js';
@@ -19,7 +20,7 @@ import { BackupController } from './use-cases/CU09-gestionar-backups-restore/bac
 import { BackupService } from './use-cases/CU09-gestionar-backups-restore/backup.service.js';
 
 @Module({
-  imports: [AuthModule, PrismaModule],
+  imports: [AuthModule, PrismaModule, forwardRef(() => SaasModule)],
   controllers: [
     UsuariosController,
     BitacoraController,

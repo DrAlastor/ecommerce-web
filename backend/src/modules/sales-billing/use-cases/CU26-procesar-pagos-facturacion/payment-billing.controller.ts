@@ -52,7 +52,7 @@ export class PaymentBillingController {
    * GET /api/sales-billing/payments/invoice/:id
    */
   @Get('invoice/:id')
-  async getInvoice(@Param('id', ParseIntPipe) id: number) {
-    return this.paymentService.getInvoice(id);
+  async getInvoice(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
+    return this.paymentService.getInvoice(id, req.user);
   }
 }

@@ -2,6 +2,8 @@ import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, 
 import { randomUUID, createHash } from 'node:crypto';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { JwtAuthGuard } from '../../../users-security/shared/guards/jwt-auth.guard.js';
+import { FunctionGuard } from '../../../users-security/shared/guards/function.guard.js';
+import { FunctionRequired } from '../../../users-security/shared/decorators/function-required.decorator.js';
 import { PresentialSaleService } from './presential-sale.service.js';
 import { CreatePresentialSaleDto } from './dto/create-presential-sale.dto.js';
 import { plainToInstance } from 'class-transformer';
@@ -9,11 +11,12 @@ import { validate } from 'class-validator';
 
 /** Contrato v1 para clientes web y móvil; requiere instalar offline-schema.sql por tenant. */
 @Controller('sales-billing/pos/offline')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, FunctionGuard)
 export class OfflineController {
   constructor(private readonly prisma: PrismaService, private readonly pos: PresentialSaleService) {}
 
   @Get('catalog')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async catalog(@Req() req: any, @Query('branch') branch: string, @Query('terminal') terminal: string) {
     return this.prepare(req, { branch: Number(branch), terminal, catalogOnly: true });
   }
@@ -23,12 +26,14 @@ export class OfflineController {
   }
 
   @Get('incidents')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async incidents(@Req() req: any) {
     this.admin(req);
     return this.prisma.$queryRaw<any[]>`SELECT o.id, o.user_id, o.payload, o.response, o.created_at, p.branch_id, p.terminal FROM offline_operation o JOIN offline_preparation p ON p.id = o.preparation_id WHERE o.response->>'status' = 'REVIEW' ORDER BY o.created_at LIMIT 200`;
   }
 
   @Post('recover')
+  @FunctionRequired('Registrar venta presencial', 'Edicion')
   async recover(@Req() req: any, @Body() body: { operation: any; note: string }) {
     this.admin(req);
     if (!body?.operation || !/^[0-9a-f-]{36}$/i.test(body.operation.preparationId) || typeof body.note !== 'string' || body.note.trim().length < 10 || body.note.length > 2000) throw new BadRequestException('Se requiere una operación respaldada y una justificación');
@@ -39,6 +44,7 @@ export class OfflineController {
   }
 
   @Post('operations/:id/resolve')
+  @FunctionRequired('Registrar venta presencial', 'Edicion')
   async resolve(@Req() req: any, @Param('id') id: string, @Body() body: { note: string }) {
     this.admin(req);
     if (!/^[0-9a-f-]{36}$/i.test(id) || typeof body?.note !== 'string' || body.note.trim().length < 10 || body.note.length > 2000) throw new BadRequestException('Se requiere UUID y una justificación de al menos 10 caracteres');
@@ -75,6 +81,7 @@ export class OfflineController {
   }
 
   @Get('cash/:id')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async cash(@Req() req: any, @Param('id') id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new BadRequestException('UUID inválido');
     const rows = await this.prisma.$queryRaw<any[]>`SELECT id, user_id, branch_id, initial_minor, opened_at, closed_at, counted_minor, expected_minor::text, difference_minor::text FROM offline_cash_session WHERE id = ${id}::uuid`;
@@ -85,6 +92,7 @@ export class OfflineController {
   }
 
   @Post('cash/:id/close')
+  @FunctionRequired('Registrar venta presencial', 'Edicion')
   async closeCash(@Req() req: any, @Param('id') id: string, @Body() body: { countedMinor: number; operationIds: string[]; note?: string }) {
     if (!/^[0-9a-f-]{36}$/i.test(id) || !body || !Number.isSafeInteger(body.countedMinor) || body.countedMinor < 0 || body.countedMinor > 2147483647 || !Array.isArray(body.operationIds) || body.operationIds.length > 10000 || body.operationIds.some(operation => typeof operation !== 'string' || !/^[0-9a-f-]{36}$/i.test(operation)) || new Set(body.operationIds).size !== body.operationIds.length) throw new BadRequestException('Arqueo o manifiesto inválido');
     const manifest = JSON.stringify([...body.operationIds].sort());
@@ -113,6 +121,7 @@ export class OfflineController {
   }
 
   @Post('prepare')
+  @FunctionRequired('Registrar venta presencial', 'Edicion')
   async prepare(@Req() req: any, @Body() body: { branch: number; terminal: string; initialMinor?: number; catalogOnly?: boolean }) {
     if (!Number.isSafeInteger(body.branch) || typeof body.terminal !== 'string' || !/^[\w-]{1,100}$/.test(body.terminal)) throw new BadRequestException('Terminal o sucursal inválida');
     if (req.user.id_rol !== 1 && req.user.rol?.toLowerCase() !== 'administrador') {
@@ -145,6 +154,7 @@ export class OfflineController {
   }
 
   @Get('operations/:id')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async result(@Req() req: any, @Param('id') id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new BadRequestException('UUID inválido');
     const rows = await this.prisma.$queryRaw<any[]>`SELECT response FROM offline_operation WHERE id = ${id}::uuid AND user_id = ${req.user.id_usuario}`;
@@ -152,6 +162,7 @@ export class OfflineController {
   }
 
   @Post('sync')
+  @FunctionRequired('Registrar venta presencial', 'Edicion')
   async sync(@Req() req: any, @Body() body: any, recoveryActor?: { id: number; note: string }) {
     if (!body || !/^[0-9a-f-]{36}$/i.test(body.id) || !/^[0-9a-f-]{36}$/i.test(body.preparationId) || !Array.isArray(body.items) || !body.items.length || body.items.length > 100 || !Number.isSafeInteger(body.receivedMinor)) throw new BadRequestException('Operación inválida');
     if (body.items.some((item: unknown) => !item || typeof item !== 'object')) throw new BadRequestException('Detalle inválido');

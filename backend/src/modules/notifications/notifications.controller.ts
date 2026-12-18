@@ -1,35 +1,28 @@
 /**
  * @file notifications.controller.ts
- * @description Controlador para registro de tokens de dispositivos y despacho de notificaciones push.
+ * @description Controlador protegido para registro de tokens de dispositivos y despacho de notificaciones push.
  */
 
-import { Controller, Post, Get, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../users-security/shared/guards/jwt-auth.guard.js';
+import { SaasSuperAdminGuard } from '../saas/guards/saas-superadmin.guard.js';
+import { getTenantId } from '../../common/tenant/tenant-context.js';
 import { NotificationsService, DeviceTokenRecord, PushNotificationPayload } from './notifications.service.js';
+import { RegisterDeviceTokenDto, TestPushDto } from './dto/notifications.dto.js';
 
 @Controller('notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   @Post('device-token')
+  @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  registerToken(
-    @Body()
-    body: {
-      token: string;
-      platform?: string;
-      id_usuario?: number | string;
-      tenant?: string;
-    }
-  ) {
-    if (!body.token) {
-      return { success: false, message: 'Token es requerido' };
-    }
-
+  registerToken(@Body() body: RegisterDeviceTokenDto, @Req() req: { user: { id_usuario: number } }) {
     const record: DeviceTokenRecord = {
-      token: body.token,
-      platform: body.platform || 'android',
-      id_usuario: body.id_usuario ?? null,
-      tenant: body.tenant || 'global',
+      token: body.token.trim(),
+      platform: (body.platform || 'android').trim().toLowerCase(),
+      id_usuario: req.user.id_usuario,
+      tenant: getTenantId(),
       updatedAt: new Date().toISOString(),
     };
 
@@ -37,6 +30,7 @@ export class NotificationsController {
   }
 
   @Get('device-tokens')
+  @UseGuards(SaasSuperAdminGuard)
   getTokens() {
     return {
       tokens: this.notificationsService.getTokens(),
@@ -44,19 +38,12 @@ export class NotificationsController {
   }
 
   @Post('test-push')
+  @UseGuards(SaasSuperAdminGuard)
   @HttpCode(HttpStatus.OK)
-  async testPush(
-    @Body()
-    body: {
-      token?: string;
-      title?: string;
-      body?: string;
-      id_usuario?: number | string;
-    }
-  ) {
+  async testPush(@Body() body: TestPushDto) {
     const payload: PushNotificationPayload = {
-      title: body.title || '🔔 Notificación de FashionStore',
-      body: body.body || '¡Tu compra ha sido procesada con éxito! Gracias por elegirnos.',
+      title: body.title || 'Notificación de FashionStore',
+      body: body.body || 'Tu compra ha sido procesada con éxito. Gracias por elegirnos.',
       data: {
         timestamp: new Date().toISOString(),
         type: 'test_notification',
@@ -77,4 +64,3 @@ export class NotificationsController {
     return { success: count > 0, count, mode: 'broadcast' };
   }
 }
-

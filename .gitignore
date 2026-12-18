@@ -41,3 +41,8 @@ test_*.js
 
 # Private PostgreSQL backups for the offline migration
 /backend/.offline-backups/
+
+# Generated backup snapshots (never commit real database backups)
+/backend/backups/
+/backend/data/backups/
+/backend/data/backups_multi_tenant/

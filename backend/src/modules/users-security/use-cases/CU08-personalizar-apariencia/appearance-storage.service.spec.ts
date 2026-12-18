@@ -33,19 +33,24 @@ describe('almacenamiento de apariencia en PostgreSQL', () => {
   it('consulta la tienda solicitada en la base central y no devuelve otra', async () => {
     process.env.APPEARANCE_STORAGE = 'postgres';
     const query = vi.fn().mockResolvedValue([]);
-    const central = { $queryRawUnsafe: query };
+    const central = { $queryRaw: query };
     const prisma = { getClientForTenant: vi.fn().mockReturnValue(central) };
     const storage = new AppearanceStorageService(prisma as any);
     expect(await storage.get('otra-tienda')).toBeNull();
     expect(prisma.getClientForTenant).toHaveBeenCalledWith('dressly');
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('tenant_key = $1'), 'otra-tienda');
+    const [strings, param] = query.mock.calls[0]!;
+    expect(strings.join('?')).toContain('tenant_key = ?');
+    expect(param).toBe('otra-tienda');
   });
 
   it('crea sin sobrescribir y usa parámetros para el identificador y los datos', async () => {
     process.env.APPEARANCE_STORAGE = 'postgres';
     const execute = vi.fn().mockResolvedValue(1);
-    const storage = new AppearanceStorageService({ getClientForTenant: () => ({ $executeRawUnsafe: execute }) } as any);
+    const storage = new AppearanceStorageService({ getClientForTenant: () => ({ $executeRaw: execute }) } as any);
     await storage.put('urbanly', { codigo_empresa: 'urbanly', tagline: 'Mi tienda' }, true);
-    expect(execute).toHaveBeenCalledWith(expect.stringContaining('DO NOTHING'), 'urbanly', JSON.stringify({ codigo_empresa: 'urbanly', tagline: 'Mi tienda' }));
+    const [strings, tenantParam, dataParam] = execute.mock.calls[0]!;
+    expect(strings.join('?')).toContain('DO NOTHING');
+    expect(tenantParam).toBe('urbanly');
+    expect(dataParam).toBe(JSON.stringify({ codigo_empresa: 'urbanly', tagline: 'Mi tienda' }));
   });
 });

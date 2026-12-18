@@ -19,6 +19,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../../users-security/shared/guards/jwt-auth.guard.js';
+import { FunctionGuard } from '../../../users-security/shared/guards/function.guard.js';
+import { FunctionRequired } from '../../../users-security/shared/decorators/function-required.decorator.js';
 import { ReturnsService } from './returns.service.js';
 import {
   CreateReturnDto,
@@ -27,7 +29,7 @@ import {
 } from './dto/returns.dto.js';
 
 @Controller('sales-billing/returns')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, FunctionGuard)
 export class ReturnsController {
   constructor(private readonly returnsService: ReturnsService) {}
 
@@ -54,8 +56,9 @@ export class ReturnsController {
    * GET /api/sales-billing/returns
    */
   @Get()
-  async getAllReturns(@Query() query: QueryReturnsDto) {
-    return this.returnsService.getAllReturns(query);
+  @FunctionRequired('Gestionar devoluciones', 'Lectura')
+  async getAllReturns(@Req() req: any, @Query() query: QueryReturnsDto) {
+    return this.returnsService.getAllReturns(query, req.user);
   }
 
   /**
@@ -63,8 +66,9 @@ export class ReturnsController {
    * GET /api/sales-billing/returns/lookup-sale/:term
    */
   @Get('lookup-sale/:term')
-  async lookupSale(@Param('term') term: string) {
-    return this.returnsService.lookupSaleForReturn(term);
+  @FunctionRequired('Gestionar devoluciones', 'Lectura')
+  async lookupSale(@Req() req: any, @Param('term') term: string) {
+    return this.returnsService.lookupSaleForReturn(term, req.user);
   }
 
   /**
@@ -81,6 +85,7 @@ export class ReturnsController {
    * PATCH /api/sales-billing/returns/:id/status
    */
   @Patch(':id/status')
+  @FunctionRequired('Gestionar devoluciones', 'Edicion')
   async updateReturnStatus(
     @Req() req: any,
     @Param('id', ParseIntPipe) id: number,

@@ -16,12 +16,14 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../../users-security/shared/guards/jwt-auth.guard.js';
+import { FunctionGuard } from '../../../users-security/shared/guards/function.guard.js';
+import { FunctionRequired } from '../../../users-security/shared/decorators/function-required.decorator.js';
 import { PresentialSaleService } from './presential-sale.service.js';
 import { CreatePresentialSaleDto } from './dto/create-presential-sale.dto.js';
 import { QueryPOSProductsDto } from './dto/query-pos-products.dto.js';
 
 @Controller('sales-billing/pos')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, FunctionGuard)
 export class PresentialSaleController {
   constructor(private readonly posService: PresentialSaleService) {}
 
@@ -30,6 +32,7 @@ export class PresentialSaleController {
    * GET /api/sales-billing/pos/branches
    */
   @Get('branches')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async getBranches(@Req() req: any) {
     return this.posService.getCashierBranches(req.user);
   }
@@ -39,6 +42,7 @@ export class PresentialSaleController {
    * GET /api/sales-billing/pos/products
    */
   @Get('products')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async getProducts(@Query() query: QueryPOSProductsDto) {
     return this.posService.getPOSProducts(query);
   }
@@ -48,6 +52,7 @@ export class PresentialSaleController {
    * GET /api/sales-billing/pos/clients?search=...
    */
   @Get('clients')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async searchClients(@Query('search') search: string) {
     return this.posService.searchClients(search);
   }
@@ -57,6 +62,7 @@ export class PresentialSaleController {
    * POST /api/sales-billing/pos/sales
    */
   @Post('sales')
+  @FunctionRequired('Registrar venta presencial', 'Edicion')
   async registerSale(
     @Req() req: any,
     @Body() dto: CreatePresentialSaleDto,
@@ -70,6 +76,7 @@ export class PresentialSaleController {
    * POST /api/sales-billing/pos/stripe-session
    */
   @Post('stripe-session')
+  @FunctionRequired('Registrar venta presencial', 'Edicion')
   async createStripeSession(@Body() body: { total: number; sucursalNombre?: string; clienteNombre?: string }) {
     return this.posService.createPOSStripeSession(body);
   }
@@ -79,6 +86,7 @@ export class PresentialSaleController {
    * GET /api/sales-billing/pos/history
    */
   @Get('history')
+  @FunctionRequired('Registrar venta presencial', 'Lectura')
   async getHistory(
     @Req() req: any,
     @Query('id_sucursal') id_sucursal?: string,

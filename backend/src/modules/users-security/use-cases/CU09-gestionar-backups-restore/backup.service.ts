@@ -448,11 +448,26 @@ export class BackupService {
    * Ejecuta la restauración atómica en PostgreSQL de todos los modelos y configuraciones SaaS.
    */
   private async restoreDatabase(backupData: any, sourceName: string, userId: number, ip: string) {
-    if (!backupData.tables || typeof backupData.tables !== 'object') {
+    if (!backupData.tables || typeof backupData.tables !== 'object' || Array.isArray(backupData.tables)) {
       throw new BadRequestException('El archivo de respaldo no contiene la estructura de tablas requerida.');
     }
 
     const tables = backupData.tables;
+    const allowedModels = new Set<string>(ORDERED_MODELS);
+    const providedTableNames = Object.keys(tables);
+    const unknownTables = providedTableNames.filter((name) => !allowedModels.has(name));
+    if (unknownTables.length > 0) {
+      throw new BadRequestException(
+        `El respaldo contiene tablas no reconocidas: ${unknownTables.slice(0, 5).join(', ')}.`,
+      );
+    }
+    for (const tableName of providedTableNames) {
+      const rows = tables[tableName];
+      if (!Array.isArray(rows) || rows.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) {
+        throw new BadRequestException(`Formato de registros inválido en la tabla "${tableName}".`);
+      }
+    }
+
     const reverseModels = [...ORDERED_MODELS].reverse();
     let totalRestoredRecords = 0;
 
@@ -502,15 +517,25 @@ export class BackupService {
       throw new BadRequestException(`Fallo en la restauración de la base de datos: ${txError?.message}`);
     }
 
-    // 3. Restaurar configuraciones de personalización de tenant si vienen en el respaldo
+    // 3. Restaurar únicamente la configuración del tenant activo (evitar sobrescribir otros tenants)
     if (backupData.tenant_config) {
+      const tenantId = getTenantId();
       const { appearance, company } = backupData.tenant_config;
-      if (appearance && appearance[getTenantId()]) {
-        await this.appearanceStorage.put(getTenantId(), appearance[getTenantId()]);
+      if (appearance && typeof appearance === 'object' && appearance[tenantId]) {
+        await this.appearanceStorage.put(tenantId, appearance[tenantId]);
       }
-      if (company) {
+      if (company && typeof company === 'object' && company[tenantId]) {
         const companyPath = path.resolve(this.dataDir, 'tenants_company.json');
-        fs.writeFileSync(companyPath, JSON.stringify(company, null, 2), 'utf-8');
+        let currentCompanies: Record<string, any> = {};
+        if (fs.existsSync(companyPath)) {
+          try {
+            currentCompanies = JSON.parse(fs.readFileSync(companyPath, 'utf-8'));
+          } catch {
+            currentCompanies = {};
+          }
+        }
+        currentCompanies[tenantId] = company[tenantId];
+        fs.writeFileSync(companyPath, JSON.stringify(currentCompanies, null, 2), 'utf-8');
       }
     }
 

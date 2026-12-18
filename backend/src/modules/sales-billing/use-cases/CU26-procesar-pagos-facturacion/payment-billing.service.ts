@@ -302,7 +302,7 @@ export class PaymentBillingService {
   /**
    * Consulta la factura emitida de una venta
    */
-  async getInvoice(idVenta: number) {
+  async getInvoice(idVenta: number, user?: any) {
     const venta = await this.prisma.venta.findUnique({
       where: { id_venta: idVenta },
       include: {
@@ -324,6 +324,15 @@ export class PaymentBillingService {
 
     if (!venta) {
       throw new NotFoundException(`La venta #${idVenta} no fue encontrada.`);
+    }
+
+    // Verificar pertenencia de la factura cuando el solicitante es cliente
+    if (user) {
+      const roleName = String(user.rol?.nombre ?? user.rol ?? '').toLowerCase().trim();
+      const isStaff = user.id_rol === 1 || (roleName !== '' && roleName !== 'cliente');
+      if (!isStaff && venta.id_cliente !== user.id_usuario) {
+        throw new ForbiddenException('No tienes permiso para consultar esta factura.');
+      }
     }
 
     const totalVenta = Math.round((Number(venta.subtotal) - Number(venta.descuento)) * 100) / 100;

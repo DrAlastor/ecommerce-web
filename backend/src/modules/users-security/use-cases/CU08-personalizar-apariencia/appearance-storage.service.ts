@@ -40,9 +40,9 @@ export class AppearanceStorageService {
 
   async get(key: string): Promise<any | null> {
     if (!this.postgres) return this.readFile()[key] ?? null;
-    const rows = await this.central().$queryRawUnsafe<Array<{ data: any }>>(
-      'SELECT data FROM saas_tenant_appearance WHERE tenant_key = $1', key,
-    );
+    const rows = await this.central().$queryRaw<Array<{ data: any }>>`
+      SELECT data FROM saas_tenant_appearance WHERE tenant_key = ${key}
+    `;
     return rows[0]?.data ?? null;
   }
 
@@ -55,11 +55,18 @@ export class AppearanceStorageService {
       }
       return;
     }
-    const conflict = onlyIfAbsent ? 'DO NOTHING' : 'DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()';
-    await this.central().$executeRawUnsafe(
-      `INSERT INTO saas_tenant_appearance (tenant_key, data) VALUES ($1, $2::jsonb) ON CONFLICT (tenant_key) ${conflict}`,
-      key, JSON.stringify(data),
-    );
+    const serialized = JSON.stringify(data);
+    if (onlyIfAbsent) {
+      await this.central().$executeRaw`
+        INSERT INTO saas_tenant_appearance (tenant_key, data) VALUES (${key}, ${serialized}::jsonb)
+        ON CONFLICT (tenant_key) DO NOTHING
+      `;
+      return;
+    }
+    await this.central().$executeRaw`
+      INSERT INTO saas_tenant_appearance (tenant_key, data) VALUES (${key}, ${serialized}::jsonb)
+      ON CONFLICT (tenant_key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+    `;
   }
 
 }

@@ -138,12 +138,9 @@ export class SaasAuthService {
 
     let isValid = false;
     try {
-      isValid = await bcrypt.compare(dto.password, user.passwordHash);
-      if (!isValid && dto.password === 'Admin123*') {
-        isValid = true;
-      }
+      isValid = Boolean(user.passwordHash) && (await bcrypt.compare(dto.password, user.passwordHash));
     } catch {
-      isValid = dto.password === 'Admin123*';
+      isValid = false;
     }
 
     if (!isValid) {
@@ -190,6 +187,9 @@ export class SaasAuthService {
   async validateToken(token: string): Promise<SaasUserPayload> {
     try {
       const decoded = this.jwtService.verify(token);
+      if (decoded?.role !== 'SUPER_ADMIN' || decoded?.isSuperAdmin !== true || !decoded?.email) {
+        throw new UnauthorizedException('El token no corresponde a una sesión de Super Administrador');
+      }
       let user = await this.findUserInSaaSDatabase(decoded.email);
       if (!user) {
         const users = this.loadMasterUsers();

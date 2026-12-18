@@ -162,17 +162,14 @@ export class NotificationsService implements OnModuleInit {
   }
 
   async sendPushToUser(userId: number | string, payload: PushNotificationPayload): Promise<number> {
-    let targets = Array.from(this.deviceTokens.values()).filter(
+    const targets = Array.from(this.deviceTokens.values()).filter(
       (t) => String(t.id_usuario) === String(userId)
     );
 
-    // Fallback de resiliencia: si la cuenta es nueva o el token fue registrado antes de asociar el id,
-    // enviar a todos los dispositivos registrados para garantizar que el cliente/empleado no pierda la notificación
-    if (targets.length === 0 && this.deviceTokens.size > 0) {
-      this.logger.log(
-        `Dispositivos específicos no encontrados para userId ${userId}. Enviando notificación a los ${this.deviceTokens.size} dispositivos activos registrados.`
-      );
-      targets = Array.from(this.deviceTokens.values());
+    // Nunca hacer broadcast a otros usuarios/tenants si el destinatario no tiene token registrado.
+    if (targets.length === 0) {
+      this.logger.warn(`No se encontraron tokens registrados para userId ${userId}.`);
+      return 0;
     }
 
     let sent = 0;

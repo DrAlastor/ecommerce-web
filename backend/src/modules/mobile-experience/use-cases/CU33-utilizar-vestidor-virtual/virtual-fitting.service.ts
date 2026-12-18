@@ -7,6 +7,7 @@
  */
 import { Injectable, NotFoundException, BadRequestException, ServiceUnavailableException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { safeFetchGarmentImage } from './safe-image-fetch.js';
 import type {
   ArVariantDto,
   ArVariantDetailDto,
@@ -519,18 +520,20 @@ export class VirtualFittingService {
       return;
     }
     try {
-      const upstream = await fetch(url, { signal: AbortSignal.timeout(15000) });
-      if (!upstream.ok) {
-        res.status(upstream.status).send('No se pudo obtener la imagen');
+      const { buffer, contentType } = await safeFetchGarmentImage(url, 15000);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buffer);
+    } catch (error: any) {
+      if (typeof error?.status === 'number') {
+        res.status(error.status).send('No se pudo obtener la imagen');
         return;
       }
-      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.send(buf);
-    } catch {
+      if (/inválida|autorizado|permitid|credenciales|rasterizada|tamaño/i.test(error?.message || '')) {
+        res.status(400).send(error.message);
+        return;
+      }
       res.status(502).send('Error al descargar la imagen de la prenda');
     }
   }
@@ -544,12 +547,13 @@ export class VirtualFittingService {
       if (!match) return null;
       return { mimeType: match[1], data: match[2] };
     }
-    const res = await fetch(imageInput, { signal: AbortSignal.timeout(20000) });
-    if (!res.ok) return null;
-    const contentType = res.headers.get('content-type') || 'image/jpeg';
-    const arrayBuffer = await res.arrayBuffer();
-    const base64 = Buffer.from(arrayBuffer).toString('base64');
-    return { mimeType: contentType.split(';')[0], data: base64 };
+    try {
+      const { buffer, contentType } = await safeFetchGarmentImage(imageInput, 20000);
+      return { mimeType: contentType, data: buffer.toString('base64') };
+    } catch (error: any) {
+      this.logger.warn(`Imagen remota rechazada o no disponible: ${error?.message || 'error'}`);
+      return null;
+    }
   }
 
   /* ───────────────── Helpers privados ───────────────── */

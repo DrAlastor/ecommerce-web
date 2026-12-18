@@ -35,13 +35,10 @@ export class AppController {
    */
   @Get('db-check')
   async dbCheck() {
-    const totalCiudades = await this.prisma.ciudad.count();
+    await this.prisma.ciudad.count();
 
     return {
       status: 'ok',
-      database: 'Azure PostgreSQL',
-      table: 'ciudad',
-      records: totalCiudades,
     };
   }
 }

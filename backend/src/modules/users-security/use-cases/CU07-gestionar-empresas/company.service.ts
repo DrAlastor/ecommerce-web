@@ -363,10 +363,14 @@ export class CompanyService {
     tenantKey?: string,
     userId: number = 1,
     ip?: string,
+    allowProvision: boolean = false,
   ): Promise<{ success: boolean; message: string; data: CompanyRecord }> {
-    const key = (dto.codigo_empresa || tenantKey || 'dressly').toLowerCase().trim();
+    const key = (tenantKey || dto.codigo_empresa || 'dressly').toLowerCase().trim();
     const all = this.loadAll();
     const isNewTenant = !all[key];
+    if (isNewTenant && !allowProvision && !this.defaultCompanies[key]) {
+      throw new BadRequestException('Empresa no encontrada para actualización.');
+    }
     const existing = all[key] || this.defaultCompanies[key] || this.defaultCompanies['dressly'];
 
     // Validar tamaño si logo es Base64
@@ -392,8 +396,8 @@ export class CompanyService {
     all[key] = updated;
     this.saveAll(all);
 
-    // Si es un inquilino nuevo, aprovisionar automáticamente su base de datos física
-    if (isNewTenant) {
+    // Si es un inquilino nuevo y está permitido aprovisionar, crear automáticamente su base de datos física
+    if (isNewTenant && allowProvision) {
       await this.provisionTenantDatabase(key, updated.nombre_comercial);
     }
 
