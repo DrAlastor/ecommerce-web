@@ -24,31 +24,66 @@ export const SaasAdminLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [user, setUser] = useState<SaasSuperAdminUser | null>(saasService.getStoredSuperAdmin());
+  const [authChecking, setAuthChecking] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
-    // Verificar sesión Super Admin estricta
+    // Verificar sesión Super Admin estricta antes de renderizar la consola
     const token = localStorage.getItem('saas_token');
     if (!token) {
-      navigate('/saas/login');
+      setAuthChecking(false);
+      navigate('/saas/login', { replace: true });
       return;
     }
 
+    let cancelled = false;
     saasService
       .getSuperAdminProfile()
       .then((profile) => {
+        if (cancelled) return;
         if (profile.rolGlobal !== 'SUPER_ADMIN') {
           saasService.logoutSuperAdmin();
-          navigate('/saas/login');
+          navigate('/saas/login', { replace: true });
           return;
         }
         setUser(profile);
+        setAuthChecking(false);
       })
       .catch(() => {
+        if (cancelled) return;
         saasService.logoutSuperAdmin();
-        navigate('/saas/login');
+        navigate('/saas/login', { replace: true });
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [navigate]);
+
+  if (authChecking) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: '100vh',
+          background: 'var(--bg-secondary, #f8fafc)',
+        }}
+      >
+        <div
+          style={{
+            width: 36,
+            height: 36,
+            border: '3px solid var(--border-light, #e2e8f0)',
+            borderTopColor: 'var(--color-primary, #1e293b)',
+            borderRadius: '50%',
+            animation: 'spin 0.8s linear infinite',
+          }}
+        />
+      </div>
+    );
+  }
 
   const handleLogout = () => {
     saasService.logoutSuperAdmin();

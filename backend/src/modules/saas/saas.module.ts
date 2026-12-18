@@ -25,6 +25,7 @@ import { SaasBackupsService } from './use-cases/saas-backups/saas-backups.servic
 import { SaasPlansController } from './use-cases/CU02-gestionar-planes-suscripcion/saas-plans.controller.js';
 import { SaasPlansService } from './use-cases/CU02-gestionar-planes-suscripcion/saas-plans.service.js';
 import { SaasSuperAdminGuard } from './guards/saas-superadmin.guard.js';
+import { SaasDbService } from './services/saas-db.service.js';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { SaasSuperAdminGuard } from './guards/saas-superadmin.guard.js';
     SaasBackupsService,
     SaasPlansService,
     SaasSuperAdminGuard,
+    SaasDbService,
   ],
   exports: [
     SaasDashboardService,
@@ -71,6 +73,7 @@ import { SaasSuperAdminGuard } from './guards/saas-superadmin.guard.js';
     SaasBackupsService,
     SaasPlansService,
     SaasSuperAdminGuard,
+    SaasDbService,
   ],
 })
 export class SaasModule {}

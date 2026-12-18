@@ -1,10 +1,11 @@
 import { Stripe } from 'stripe';
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, Inject, Optional, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { BitacoraService } from '../../shared/services/bitacora.service.js';
 import { UpdateCompanyDto, RegisterCompanyDto } from './dto/company.dto.js';
 import { AppearanceStorageService } from '../CU08-personalizar-apariencia/appearance-storage.service.js';
+import { SaasDbService } from '../../../saas/services/saas-db.service.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import bcrypt from 'bcrypt';
@@ -138,6 +139,7 @@ export class CompanyService {
     private readonly bitacoraService: BitacoraService,
     private readonly configService: ConfigService,
     private readonly appearanceStorage: AppearanceStorageService,
+    @Optional() @Inject(forwardRef(() => SaasDbService)) private readonly saasDb?: SaasDbService,
   ) {
     this.ensureStorage();
   }
@@ -396,6 +398,17 @@ export class CompanyService {
     all[key] = updated;
     this.saveAll(all);
 
+    await this.saasDb?.updateCompanyAdmin(key, {
+      nombre_comercial: updated.nombre_comercial,
+      razon_social: updated.razon_social,
+      nit: updated.nit,
+      email: updated.email,
+      telefono: updated.telefono,
+      ciudad_nombre: updated.ciudad_nombre,
+      direccion: updated.direccion,
+      estado: updated.estado,
+    });
+
     // Si es un inquilino nuevo y está permitido aprovisionar, crear automáticamente su base de datos física
     if (isNewTenant && allowProvision) {
       await this.provisionTenantDatabase(key, updated.nombre_comercial);
@@ -479,6 +492,30 @@ export class CompanyService {
     // Persistir en almacenamiento ÚNICAMENTE tras confirmación de creación exitosa
     all[key] = newCompany;
     this.saveAll(all);
+
+    await this.saasDb?.ensureTenantRegistered({
+      codigo_empresa: key,
+      razon_social: newCompany.razon_social,
+      nombre_comercial: newCompany.nombre_comercial,
+      nit: newCompany.nit,
+      direccion: newCompany.direccion,
+      telefono: newCompany.telefono,
+      email: newCompany.email,
+      ciudad_nombre: newCompany.ciudad_nombre,
+      pais: newCompany.pais,
+      moneda_principal: newCompany.moneda_principal,
+      moneda_secundaria: newCompany.moneda_secundaria,
+      plan_id: plan,
+      database_name: `${key.replace(/[^a-z0-9_]/g, '_')}_db`,
+    });
+    await this.saasDb?.logAudit({
+      tenantKey: key,
+      actor: dto.admin_email,
+      tipoOperacion: 'Alta de Nueva Empresa SaaS',
+      modulo: 'company-onboarding',
+      detalle: `Empresa ${newCompany.nombre_comercial} registrada con plan ${plan}`,
+      ip,
+    });
 
     this.logger.log(`Nueva empresa [${key}] registrada y aprovisionada exitosamente con base de datos ${key}_db`);
 

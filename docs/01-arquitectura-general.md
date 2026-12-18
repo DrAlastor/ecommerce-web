@@ -83,7 +83,7 @@ examen2/
 ## 5. Despliegue Detectado
 
 - **Backend**: Microsoft Azure App Service / Container (`backend/Dockerfile`, puerto `process.env.PORT ?? 3000`, `0.0.0.0`). La app móvil apunta directamente a `https://dressly-api-gjajasdeb8b0ethf.chilecentral-01.azurewebsites.net`.
-- **Frontend**: Azure Static Web Apps (`https://proud-field-01d6da510.1.azurestaticapps.net/`, workflow `azure-static-web-apps-proud-field-01d6da510.yml`, `frontend/public/staticwebapp.config.json`). Nota: en `README.md` y en el cliente móvil figura la URL antigua `proud-pond-01d50030f.6.azurestaticapps.net`; conviene alinear ambas referencias.
+- **Frontend**: Azure Static Web Apps — dominio oficial `https://fashion-store.website` (y `https://www.fashion-store.website`), host por defecto `https://proud-field-01d6da510.1.azurestaticapps.net` (workflow `azure-static-web-apps-proud-field-01d6da510.yml`). Nota: en `README.md` y en el cliente móvil figura la URL antigua `proud-pond-01d50030f.6.azurestaticapps.net`; conviene alinear ambas referencias.
 - **Base de datos**: Azure Database for PostgreSQL Flexible Server (`sslmode=require` en `backend/.env.example`) y Docker local para desarrollo.
 - **Almacenamiento / Servicios externos**: Azure Storage Blob, Stripe, Stereum (QR/cripto Bolivia), Resend / Nodemailer, Firebase Admin (FCM) y Google Gemini (reportes IA / Try-On fotográfico).
 

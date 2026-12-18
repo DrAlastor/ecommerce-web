@@ -11,6 +11,7 @@ describe('Listas por voz', () => {
       expect(response.reply).toContain('Nombre real: 12 unidades');
       expect(response.queryResult?.rows[0].nombre).toBe('Nombre real');
       expect(response.queryResult?.columns[0].key).toBe('nombre');
+      expect(query.mock.calls[0][0]).not.toContain('v.id_sucursal');
       if (question.includes('hoy')) expect(query.mock.calls[0][0]).toContain('America/La_Paz');
     });
   }

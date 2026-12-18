@@ -36,29 +36,8 @@ export const companyService = {
       ? 'urbanly'
       : (rawTenant === 'aura' ? 'aura-sport' : (rawTenant === 'fashionstore' ? 'dressly' : rawTenant));
 
-    let baseData: CompanyData;
-    try {
-      const res = await api.get<CompanyData>('/users-security/company', {
-        params: { tenant: activeTenant },
-      });
-      baseData = res.data;
-    } catch {
-      baseData = {
-        codigo_empresa: activeTenant,
-        razon_social: activeTenant === 'urbanly' ? 'Urbanly Streetwear Bolivia S.A.' : 'Dressly Fashion Store S.R.L.',
-        nombre_comercial: activeTenant === 'urbanly' ? 'Urbanly' : 'Dressly Fashion Store',
-        nit: '1029384756',
-        pais: 'Bolivia',
-        moneda_principal: 'BOB',
-        moneda_secundaria: 'USD',
-        email: `contacto@${activeTenant}.com`,
-        telefono: '+591 3 3456789',
-        ciudad_nombre: 'Santa Cruz de la Sierra',
-        direccion: 'Av. San Martín #450, Equipetrol',
-        estado: 'ACTIVO',
-        logo_url: activeTenant === 'urbanly' ? '/logo-urbanly.jpg' : '/logo.jpg',
-      };
-    }
+    const res = await api.get<CompanyData>('/users-security/company');
+    const baseData: CompanyData = res.data;
 
     // Cargar datos extendidos persistidos localmente (Plan y Cuenta Bancaria / QR)
     let extended: Partial<CompanyData> = {};
@@ -172,9 +151,6 @@ export const companyService = {
       const res = await api.put<{ success: boolean; message: string; data: CompanyData }>(
         '/users-security/company',
         backendPayload,
-        {
-          params: { tenant: activeTenant },
-        }
       );
       returnedCompany = res.data?.data || res.data;
     } catch (err) {

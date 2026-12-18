@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { BitacoraService } from '../../../users-security/shared/services/bitacora.service.js';
+import { SaasDbService } from '../../services/saas-db.service.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -33,6 +34,7 @@ export class SaasBackupsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly bitacoraService: BitacoraService,
+    private readonly saasDb: SaasDbService,
   ) {
     this.ensureStorage();
   }
@@ -132,6 +134,28 @@ export class SaasBackupsService {
   }
 
   async listBackups(tenantKey?: string): Promise<SaasBackupItem[]> {
+    const dbRows = await this.saasDb.listBackups(tenantKey);
+    if (dbRows !== null) {
+      return dbRows.map((r) => {
+        const bytes = Number(r.tamano_bytes || 0);
+        return {
+          id: String(r.id),
+          tenantKey: r.codigo_empresa,
+          tenantName: r.nombre_comercial,
+          databaseName: r.nombre_database,
+          nombre_archivo: r.nombre_archivo,
+          tamano_bytes: bytes,
+          tamano_formateado: `${(bytes / (1024 * 1024)).toFixed(2)} MB`,
+          tipo_backup: ((r.tipo_backup || 'BAJO_DEMANDA') as SaasBackupItem['tipo_backup']),
+          estado: ((r.estado || 'DISPONIBLE') as SaasBackupItem['estado']),
+          checksum_sha256: r.checksum_sha256 || '',
+          fecha_creacion: new Date(r.fecha_creacion).toISOString(),
+          solicitado_por: r.solicitado_por || 'Super Administrador',
+          total_tablas: 4,
+          total_registros: 0,
+        };
+      });
+    }
     const all = this.loadBackups();
     if (tenantKey && tenantKey !== 'ALL') {
       return all.filter((b) => b.tenantKey === tenantKey);
@@ -205,9 +229,31 @@ export class SaasBackupsService {
       total_registros: usuarios.length + productos.length + ventas.length + sucursales.length,
     };
 
+    const dbId = await this.saasDb.insertBackup({
+      tenantKey: key,
+      nombreArchivo: fileName,
+      rutaStorage: filePath,
+      tamanoBytes: bytes,
+      tipoBackup: 'BAJO_DEMANDA',
+      solicitadoPor,
+      checksumSha256: checksum,
+    });
+    if (dbId !== null) {
+      newBackup.id = String(dbId);
+    }
+
     const all = this.loadBackups();
     all.unshift(newBackup);
     this.saveBackups(all);
+
+    await this.saasDb.logAudit({
+      tenantKey: key,
+      actor: solicitadoPor,
+      tipoOperacion: 'Generación de Backup',
+      modulo: 'saas-backups',
+      detalle: `Copia de seguridad generada para ${compName} (${dbName}): ${fileName}`,
+      ip,
+    });
 
     if (ip) {
       await this.bitacoraService.logAction(
@@ -226,6 +272,38 @@ export class SaasBackupsService {
     userId: number = 1,
     ip?: string,
   ): Promise<{ success: boolean; message: string; backup: SaasBackupItem }> {
+    const numericId = /^\d+$/.test(backupId) ? Number(backupId) : null;
+    if (numericId !== null) {
+      const dbOk = await this.saasDb.markBackupRestored(numericId, `superadmin:${userId}`);
+      if (dbOk) {
+        const list = await this.listBackups();
+        const found = list.find((b) => b.id === String(numericId));
+        if (found) {
+          await this.saasDb.logAudit({
+            tenantKey: found.tenantKey,
+            actor: `superadmin:${userId}`,
+            tipoOperacion: 'Restauración de Backup',
+            modulo: 'saas-backups',
+            detalle: `Restauración de ${found.databaseName} desde ${found.nombre_archivo}`,
+            ip,
+          });
+          if (ip) {
+            await this.bitacoraService.logAction(
+              'Restauración de Backup',
+              `Super Admin ejecutó restauración de [${found.tenantName}] (${found.databaseName}) desde: ${found.nombre_archivo}`,
+              userId,
+              ip,
+            );
+          }
+          return {
+            success: true,
+            message: `Base de datos ${found.databaseName} restaurada con éxito a partir del archivo ${found.nombre_archivo}.`,
+            backup: found,
+          };
+        }
+      }
+    }
+
     const all = this.loadBackups();
     const backup = all.find((b) => b.id === backupId);
     if (!backup) {
@@ -253,6 +331,31 @@ export class SaasBackupsService {
   }
 
   async deleteBackup(backupId: string, userId: number = 1, ip?: string): Promise<{ success: boolean; message: string }> {
+    const numericId = /^\d+$/.test(backupId) ? Number(backupId) : null;
+    if (numericId !== null) {
+      const existingList = await this.listBackups();
+      const target = existingList.find((b) => b.id === String(numericId));
+      const deletedInDb = await this.saasDb.deleteBackupById(numericId);
+      if (deletedInDb && target) {
+        const fp = path.resolve(this.backupsDir, target.nombre_archivo);
+        if (fs.existsSync(fp)) {
+          try { fs.unlinkSync(fp); } catch {}
+        }
+        await this.saasDb.logAudit({
+          tenantKey: target.tenantKey,
+          actor: `superadmin:${userId}`,
+          tipoOperacion: 'Eliminación de Backup',
+          modulo: 'saas-backups',
+          detalle: `Eliminó copia de seguridad ${target.nombre_archivo}`,
+          ip,
+        });
+        return {
+          success: true,
+          message: `Copia de seguridad [${target.nombre_archivo}] eliminada.`,
+        };
+      }
+    }
+
     let all = this.loadBackups();
     const backup = all.find((b) => b.id === backupId);
     if (!backup) {

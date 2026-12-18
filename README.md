@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://proud-pond-01d50030f.6.azurestaticapps.net" target="_blank">
+  <a href="https://fashion-store.website" target="_blank">
     <img src="https://img.shields.io/badge/Web%20en%20Vivo-Azure%20Static%20Apps-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white" alt="Live Demo" />
   </a>
-  <a href="https://dressly-api-2026.azurewebsites.net" target="_blank">
+  <a href="https://dressly-api-gjajasdeb8b0ethf.chilecentral-01.azurewebsites.net" target="_blank">
     <img src="https://img.shields.io/badge/API%20REST-Azure%20App%20Service-5C2D91?style=for-the-badge&logo=nestjs&logoColor=white" alt="API REST" />
   </a>
   <a href="https://github.com/DrAlastor/ecommerce-movil" target="_blank">
@@ -49,10 +49,10 @@
 
 | Componente | Servicio en la Nube | URL Pública / Acceso |
 |---|---|---|
-| **Frontend Web (React SPA)** | Azure Static Web Apps | [**proud-pond-01d50030f.6.azurestaticapps.net**](https://proud-pond-01d50030f.6.azurestaticapps.net) |
-| **Backend API (NestJS + Docker)** | Azure App Service (Linux) | `https://dressly-api-2026.azurewebsites.net` |
-| **Base de Datos Relacional** | Azure Database for PostgreSQL | `fashionstore-postgres-alessandro.postgres.database.azure.com` |
-| **Almacenamiento Multimedia (Imágenes/3D)** | Azure Blob Storage | `https://fashionstorestorages.blob.core.windows.net/productos/` |
+| **Frontend Web (React SPA)** | Azure Static Web Apps | [**fashion-store.website**](https://fashion-store.website) |
+| **Backend API (NestJS + Docker)** | Azure App Service (Linux) | `https://dressly-api-gjajasdeb8b0ethf.chilecentral-01.azurewebsites.net` |
+| **Base de Datos Relacional** | Azure Database for PostgreSQL | `fashionstore-postgres.postgres.database.azure.com` |
+| **Almacenamiento Multimedia (Imágenes/3D)** | Azure Blob Storage | `https://fashionstorestorages.blob.core.windows.net/media/` |
 | **Repositorio Aplicación Móvil (AR)** | GitHub | [DrAlastor/ecommerce-movil](https://github.com/DrAlastor/ecommerce-movil) |
 
 ---

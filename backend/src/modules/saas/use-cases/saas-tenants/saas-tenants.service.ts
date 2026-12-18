@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as bcrypt from 'bcrypt';
 import { EnrichedTenantDetails, UpdateTenantAdminDto } from './saas-tenants.dto.js';
+import { SaasDbService } from '../../services/saas-db.service.js';
 
 @Injectable()
 export class SaasTenantsService {
@@ -16,6 +17,7 @@ export class SaasTenantsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly bitacoraService: BitacoraService,
+    private readonly saasDb: SaasDbService,
   ) {}
 
   private loadCompanies(): Record<string, any> {
@@ -57,21 +59,76 @@ export class SaasTenantsService {
   }
 
   async getAllTenants(): Promise<EnrichedTenantDetails[]> {
+    const dbCompanies = await this.saasDb.listCompanies();
     const companies = this.loadCompanies();
     const metadata = this.loadMetadata();
     const result: EnrichedTenantDetails[] = [];
 
-    for (const key of Object.keys(companies)) {
-      const comp = companies[key];
-      const meta = metadata[key] || {};
+    const sourceRows =
+      dbCompanies && dbCompanies.length > 0
+        ? dbCompanies.map((row) => ({
+            codigo_empresa: row.codigo_empresa,
+            nombre_comercial: row.nombre_comercial,
+            razon_social: row.razon_social,
+            nit: row.nit || '',
+            email: row.email,
+            telefono: row.telefono || '',
+            ciudad_nombre: row.ciudad_nombre,
+            direccion: row.direccion || '',
+            pais: row.pais,
+            estado: row.estado,
+            planId: row.plan_codigo || metadata[row.codigo_empresa]?.planId || 'PRUEBA',
+            planName: row.plan_nombre || metadata[row.codigo_empresa]?.planName || 'Plan de Prueba',
+            monthlyFeeUSD: Number(row.precio_mensual ?? metadata[row.codigo_empresa]?.monthlyFeeUSD ?? 0),
+            databaseName:
+              row.nombre_database ||
+              (row.codigo_empresa === 'dressly'
+                ? 'dressly_db'
+                : row.codigo_empresa === 'urbanly'
+                  ? 'urbanly_db'
+                  : row.codigo_empresa === 'aura-sport'
+                    ? 'aura_sport_db'
+                    : `${row.codigo_empresa.replace(/[^a-z0-9_]/g, '_')}_db`),
+            createdAt: row.fecha_creacion ? new Date(row.fecha_creacion).toISOString() : new Date().toISOString(),
+            lastModified: row.fecha_modificacion
+              ? new Date(row.fecha_modificacion).toISOString()
+              : new Date().toISOString(),
+          }))
+        : Object.keys(companies).map((key) => {
+            const comp = companies[key];
+            const meta = metadata[key] || {};
+            let dbName = `${key.replace(/[^a-z0-9_]/g, '_')}_db`;
+            if (key === 'dressly') dbName = 'dressly_db';
+            if (key === 'urbanly') dbName = 'urbanly_db';
+            if (key === 'aura-sport') dbName = 'aura_sport_db';
+            return {
+              codigo_empresa: key,
+              nombre_comercial: comp.nombre_comercial || key,
+              razon_social: comp.razon_social || comp.nombre_comercial || key,
+              nit: comp.nit || '',
+              email: comp.email || `contacto@${key}.com`,
+              telefono: comp.telefono || '',
+              ciudad_nombre: comp.ciudad_nombre || 'Santa Cruz de la Sierra',
+              direccion: comp.direccion || '',
+              pais: comp.pais || 'Bolivia',
+              estado: comp.estado || meta.status || 'ACTIVO',
+              planId: meta.planId || (key === 'dressly' ? 'EMPRESARIAL' : key === 'urbanly' ? 'PREMIUM' : 'CORPORATIVO'),
+              planName: meta.planName || (key === 'dressly' ? 'Plan Empresarial' : key === 'urbanly' ? 'Plan Premium' : 'Plan Corporativo'),
+              monthlyFeeUSD: meta.monthlyFeeUSD || (key === 'dressly' ? 299.9 : key === 'urbanly' ? 69.9 : 149.9),
+              databaseName: dbName,
+              createdAt: meta.createdAt || comp.fecha_modificacion || new Date().toISOString(),
+              lastModified: comp.fecha_modificacion || new Date().toISOString(),
+            };
+          });
 
+    for (const item of sourceRows) {
       let totalProducts = 0;
       let totalCustomers = 0;
       let totalOrders = 0;
       let totalRevenue = 0;
 
       try {
-        const client = this.prisma.getClientForTenant(key);
+        const client = this.prisma.getClientForTenant(item.codigo_empresa);
         const [pCount, cCount, vCount, vAgg] = await Promise.all([
           client.producto.count(),
           client.cliente.count(),
@@ -83,35 +140,15 @@ export class SaasTenantsService {
         totalOrders = vCount;
         totalRevenue = Number(vAgg._sum.total || 0);
       } catch (err: any) {
-        this.logger.warn(`No se pudo leer conteo en DB para ${key}: ${err.message}`);
+        this.logger.warn(`No se pudo leer conteo en DB para ${item.codigo_empresa}: ${err.message}`);
       }
 
-      let dbName = `${key.replace(/[^a-z0-9_]/g, '_')}_db`;
-      if (key === 'dressly') dbName = 'dressly_db';
-      if (key === 'urbanly') dbName = 'urbanly_db';
-      if (key === 'aura-sport') dbName = 'aura_sport_db';
-
       result.push({
-        codigo_empresa: key,
-        nombre_comercial: comp.nombre_comercial || key,
-        razon_social: comp.razon_social || comp.nombre_comercial || key,
-        nit: comp.nit || '',
-        email: comp.email || `contacto@${key}.com`,
-        telefono: comp.telefono || '',
-        ciudad_nombre: comp.ciudad_nombre || 'Santa Cruz de la Sierra',
-        direccion: comp.direccion || '',
-        pais: comp.pais || 'Bolivia',
-        estado: comp.estado || meta.status || 'ACTIVO',
-        planId: meta.planId || (key === 'dressly' ? 'EMPRESARIAL' : key === 'urbanly' ? 'PREMIUM' : 'CORPORATIVO'),
-        planName: meta.planName || (key === 'dressly' ? 'Plan Empresarial' : key === 'urbanly' ? 'Plan Premium' : 'Plan Corporativo'),
-        monthlyFeeUSD: meta.monthlyFeeUSD || (key === 'dressly' ? 299.9 : key === 'urbanly' ? 69.9 : 149.9),
-        databaseName: dbName,
+        ...item,
         totalProducts,
         totalCustomers,
         totalOrders,
         totalRevenue,
-        createdAt: meta.createdAt || comp.fecha_modificacion || new Date().toISOString(),
-        lastModified: comp.fecha_modificacion || new Date().toISOString(),
       });
     }
 
@@ -128,29 +165,42 @@ export class SaasTenantsService {
     const companies = this.loadCompanies();
     const metadata = this.loadMetadata();
 
-    if (!companies[key]) {
+    const updatedInDb = await this.saasDb.updateCompanyAdmin(key, {
+      nombre_comercial: dto.nombre_comercial,
+      razon_social: dto.razon_social,
+      nit: dto.nit,
+      email: dto.email,
+      telefono: dto.telefono,
+      ciudad_nombre: dto.ciudad_nombre,
+      direccion: dto.direccion,
+      estado: dto.estado,
+      planId: dto.planId,
+    });
+
+    if (!updatedInDb && !companies[key]) {
       throw new NotFoundException(`Inquilino [${key}] no encontrado.`);
     }
 
     const currentComp = companies[key];
     const currentMeta = metadata[key] || {};
 
-    // 1. Actualizar objeto Company
-    companies[key] = {
-      ...currentComp,
-      nombre_comercial: dto.nombre_comercial,
-      razon_social: dto.razon_social,
-      nit: dto.nit ?? currentComp.nit,
-      email: dto.email,
-      telefono: dto.telefono ?? currentComp.telefono,
-      ciudad_nombre: dto.ciudad_nombre ?? currentComp.ciudad_nombre,
-      direccion: dto.direccion ?? currentComp.direccion,
-      estado: dto.estado ?? currentComp.estado ?? 'ACTIVO',
-      fecha_modificacion: new Date().toISOString(),
-    };
-    this.saveCompanies(companies);
+    // Mantener respaldo local JSON sincronizado durante la transición
+    if (currentComp) {
+      companies[key] = {
+        ...currentComp,
+        nombre_comercial: dto.nombre_comercial,
+        razon_social: dto.razon_social,
+        nit: dto.nit ?? currentComp.nit,
+        email: dto.email,
+        telefono: dto.telefono ?? currentComp.telefono,
+        ciudad_nombre: dto.ciudad_nombre ?? currentComp.ciudad_nombre,
+        direccion: dto.direccion ?? currentComp.direccion,
+        estado: dto.estado ?? currentComp.estado ?? 'ACTIVO',
+        fecha_modificacion: new Date().toISOString(),
+      };
+      this.saveCompanies(companies);
+    }
 
-    // 2. Actualizar Metadata de Plan y Estado
     if (dto.planId || dto.planName || dto.estado) {
       metadata[key] = {
         ...currentMeta,
@@ -176,7 +226,15 @@ export class SaasTenantsService {
       }
     }
 
-    // 4. Registrar en bitácora
+    // 4. Registrar en bitácora (tenant y global SaaS)
+    await this.saasDb.logAudit({
+      tenantKey: key,
+      actor: `superadmin:${userId}`,
+      tipoOperacion: 'Modificación de Tenant',
+      modulo: 'saas-tenants',
+      detalle: `Actualizó empresa ${dto.nombre_comercial} (${key})`,
+      ip,
+    });
     if (ip) {
       await this.bitacoraService.logAction(
         'Modificación de Tenant',

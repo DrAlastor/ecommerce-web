@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { SaasDbService } from '../../services/saas-db.service.js';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -21,7 +22,10 @@ export class SaasBitacoraService {
   private readonly dataDir = path.resolve(process.cwd(), 'data');
   private readonly companyFile = path.resolve(this.dataDir, 'tenants_company.json');
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly saasDb: SaasDbService,
+  ) {}
 
   private loadCompanies(): Record<string, any> {
     try {
@@ -39,7 +43,11 @@ export class SaasBitacoraService {
     search?: string;
     limit?: number;
   }): Promise<SaasBitacoraItem[]> {
-    const companies = this.loadCompanies();
+    const dbCompanies = await this.saasDb.listCompanies();
+    const companies: Record<string, { nombre_comercial?: string }> =
+      dbCompanies && dbCompanies.length > 0
+        ? Object.fromEntries(dbCompanies.map((c) => [c.codigo_empresa, { nombre_comercial: c.nombre_comercial }]))
+        : this.loadCompanies();
     const limit = params?.limit || 500;
     const targetTenants =
       params?.tenantKey && params.tenantKey !== 'ALL'
