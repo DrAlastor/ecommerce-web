@@ -9,6 +9,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
@@ -24,6 +25,7 @@ import {
 
 @Injectable()
 export class ReservationsService {
+  private readonly logger = new Logger(ReservationsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly bitacoraService: BitacoraService,
@@ -611,7 +613,7 @@ export class ReservationsService {
       }
       return reservasVencidas.length;
     } catch (err) {
-      console.warn('Error en auto-expiración de reservas:', err);
+      this.logger.warn(`Error en auto-expiración de reservas: ${err instanceof Error ? err.message : String(err)}`);
       return 0;
     }
   }

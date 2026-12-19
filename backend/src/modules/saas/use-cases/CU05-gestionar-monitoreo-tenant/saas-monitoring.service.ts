@@ -285,8 +285,38 @@ export class SaasMonitoringService {
    * CU05 - Obtiene el panorama completo de supervisión y monitoreo de todos los tenants.
    */
   async getClusterMonitoringOverview(): Promise<ClusterMonitoringOverview> {
-    const registry = this.loadTenantsRegistry();
-    const quotas = this.loadQuotas();
+    const dbCompanies = await this.saasDb.listCompanies();
+    const registry: Record<string, TenantCompanyRecord & { planName?: string }> =
+      dbCompanies && dbCompanies.length > 0
+        ? Object.fromEntries(
+            dbCompanies.map((r) => [
+              r.codigo_empresa,
+              {
+                codigo_empresa: r.codigo_empresa,
+                razon_social: r.razon_social,
+                nombre_comercial: r.nombre_comercial,
+                nit: r.nit || '',
+                pais: r.pais,
+                ciudad_nombre: r.ciudad_nombre,
+                estado: r.estado,
+                logo_url: r.logo_url || '',
+                planName: r.plan_nombre || undefined,
+              },
+            ]),
+          )
+        : this.loadTenantsRegistry();
+    const quotas =
+      dbCompanies && dbCompanies.length > 0
+        ? Object.fromEntries(
+            dbCompanies.map((r) => [
+              r.codigo_empresa,
+              {
+                maxQuotaMb: r.max_quota_mb || 2048,
+                maxConnections: r.max_connections || 30,
+              },
+            ]),
+          )
+        : this.loadQuotas();
     const tenantKeys = Object.keys(registry);
 
     const items: TenantMonitoringItem[] = [];
@@ -329,7 +359,7 @@ export class SaasMonitoringService {
       totalConnections += dbTelemetry.activeConnections;
       totalStorageMb += dbTelemetry.sizeMb;
 
-      const planName = key === 'dressly' ? 'Plan Empresarial' : key === 'urbanly' ? 'Plan Premium' : 'Plan Corporativo';
+      const planName = reg.planName || (key === 'dressly' ? 'Plan Empresarial' : key === 'urbanly' ? 'Plan Premium' : 'Plan Corporativo');
 
       items.push({
         tenantKey: key,
@@ -377,7 +407,7 @@ export class SaasMonitoringService {
     const start = Date.now();
     try {
       const client = this.prisma.getClientForTenant(key);
-      await client.$queryRawUnsafe('SELECT 1 as ping');
+      await client.$queryRaw`SELECT 1 AS ping`;
       const latencyMs = Date.now() - start;
 
       if (ip) {

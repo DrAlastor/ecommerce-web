@@ -195,6 +195,17 @@ export class CompanyService {
           const ddlSql = fs.readFileSync(ddlPath, 'utf8');
           await tenantDbClient.query(ddlSql);
 
+          // Instalar también las 4 tablas offline POS para que todo tenant nuevo nazca con 48 tablas
+          const offlineCandidates = [
+            path.resolve(process.cwd(), 'prisma', 'offline-schema.sql'),
+            path.resolve(process.cwd(), 'backend', 'prisma', 'offline-schema.sql'),
+            path.resolve(process.cwd(), '..', 'prisma', 'offline-schema.sql'),
+          ];
+          const offlinePath = offlineCandidates.find((p) => fs.existsSync(p));
+          if (offlinePath) {
+            await tenantDbClient.query(fs.readFileSync(offlinePath, 'utf8'));
+          }
+
           // Crear usuario administrador inicial para la nueva empresa
           const finalAdminEmail = (adminEmail || `admin@${tenantKey}.bo`).toLowerCase().trim();
           const finalPassword = adminPassword || 'Admin123*';
@@ -330,15 +341,60 @@ export class CompanyService {
     }
   }
 
+  private mapSaasRowToCompanyRecord(row: any): CompanyRecord {
+    return {
+      codigo_empresa: row.codigo_empresa,
+      razon_social: row.razon_social,
+      nombre_comercial: row.nombre_comercial,
+      nit: row.nit || '',
+      pais: row.pais || 'Bolivia',
+      moneda_principal: row.moneda_principal || 'BOB',
+      moneda_secundaria: row.moneda_secundaria || 'USD',
+      email: row.email,
+      telefono: row.telefono || '',
+      ciudad_nombre: row.ciudad_nombre || '',
+      direccion: row.direccion || '',
+      estado: row.estado || 'ACTIVO',
+      logo_url: row.logo_url || '',
+      fecha_modificacion: row.fecha_modificacion
+        ? new Date(row.fecha_modificacion).toISOString()
+        : new Date().toISOString(),
+      plan_id: row.plan_codigo || undefined,
+      plan_nombre: row.plan_nombre || undefined,
+      plan_precio: row.precio_mensual !== null && row.precio_mensual !== undefined ? Number(row.precio_mensual) : undefined,
+      plan_ciclo: row.ciclo_facturacion ? String(row.ciclo_facturacion).toLowerCase() : undefined,
+      plan_estado: row.suscripcion_estado || undefined,
+      qr_cuenta_banco: row.qr_cuenta_banco ?? undefined,
+      qr_numero_cuenta: row.qr_numero_cuenta ?? undefined,
+      qr_titular: row.qr_titular ?? undefined,
+      qr_documento_titular: row.qr_documento_titular ?? undefined,
+      qr_imagen_url: row.qr_imagen_url ?? undefined,
+      qr_tipo_cobro: row.qr_tipo_cobro ?? undefined,
+    };
+  }
+
   async getCompanyInfo(tenantKey?: string, userId: number = 1, ip?: string): Promise<CompanyRecord> {
     const key = (tenantKey || 'dressly').toLowerCase().trim();
     const all = this.loadAll();
     const defaults = this.defaultCompanies[key];
-    if (!all[key] && !defaults) throw new BadRequestException('Empresa no encontrada.');
-    const company: CompanyRecord = {
-      ...defaults,
-      ...(all[key] || {}),
-    };
+
+    let company: CompanyRecord | null = null;
+    const dbRows = await this.saasDb?.listCompanies();
+    const dbMatch = dbRows?.find((r) => r.codigo_empresa.toLowerCase() === key);
+    if (dbMatch) {
+      company = {
+        ...defaults,
+        ...(all[key] || {}),
+        ...this.mapSaasRowToCompanyRecord(dbMatch),
+      };
+    } else if (all[key] || defaults) {
+      company = {
+        ...defaults,
+        ...(all[key] || {}),
+      };
+    }
+
+    if (!company) throw new BadRequestException('Empresa no encontrada.');
 
     if (ip && userId) {
       await this.bitacoraService.logAction(
@@ -354,6 +410,14 @@ export class CompanyService {
 
   async listAllCompanies(): Promise<CompanyRecord[]> {
     const all = this.loadAll();
+    const dbRows = await this.saasDb?.listCompanies();
+    if (dbRows && dbRows.length > 0) {
+      return dbRows.map((row) => ({
+        ...(this.defaultCompanies[row.codigo_empresa] || {}),
+        ...(all[row.codigo_empresa] || {}),
+        ...this.mapSaasRowToCompanyRecord(row),
+      }));
+    }
     return Object.keys(all).map((key) => ({
       ...(this.defaultCompanies[key] || {}),
       ...all[key],

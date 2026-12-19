@@ -3,9 +3,10 @@
  * @description Servicio de gestión y envío automático de Notificaciones Push vía Firebase Admin SDK (FCM).
  */
 
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
+import { SaasDbService } from '../saas/services/saas-db.service.js';
 
 export interface DeviceTokenRecord {
   token: string;
@@ -28,8 +29,22 @@ export class NotificationsService implements OnModuleInit {
   private readonly tokensFilePath = path.resolve(process.cwd(), 'device-tokens.json');
   private deviceTokens: Map<string, DeviceTokenRecord> = new Map();
 
+  constructor(@Optional() private readonly saasDb?: SaasDbService) {}
+
   async onModuleInit() {
     await this.initFirebase();
+    await this.loadTokens();
+  }
+
+  private async loadTokens() {
+    const dbTokens = await this.saasDb?.listDeviceTokens();
+    if (dbTokens && dbTokens.length > 0) {
+      for (const item of dbTokens) {
+        this.deviceTokens.set(item.token, item);
+      }
+      this.logger.log(`Cargados ${this.deviceTokens.size} tokens FCM desde PostgreSQL SaaS.`);
+      return;
+    }
     this.loadTokensFromFile();
   }
 
@@ -108,12 +123,14 @@ export class NotificationsService implements OnModuleInit {
   }
 
   registerDeviceToken(record: DeviceTokenRecord): { success: boolean; total: number } {
-    this.deviceTokens.set(record.token, {
+    const saved: DeviceTokenRecord = {
       ...record,
       updatedAt: new Date().toISOString(),
-    });
+    };
+    this.deviceTokens.set(record.token, saved);
     this.persistTokens();
-    this.logger.log(`📱 Token registrado para usuario ${record.id_usuario ?? 'anónimo'} (Tenant: ${record.tenant})`);
+    void this.saasDb?.upsertDeviceToken(saved);
+    this.logger.log(`Token registrado para usuario ${record.id_usuario ?? 'anónimo'} (Tenant: ${record.tenant})`);
     return { success: true, total: this.deviceTokens.size };
   }
 
@@ -156,6 +173,7 @@ export class NotificationsService implements OnModuleInit {
       if (error.code === 'messaging/registration-token-not-registered') {
         this.deviceTokens.delete(token);
         this.persistTokens();
+        void this.saasDb?.deleteDeviceToken(token);
       }
       return false;
     }

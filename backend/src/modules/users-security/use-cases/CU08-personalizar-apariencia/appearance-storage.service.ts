@@ -1,16 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional, forwardRef } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { SaasDbService } from '../../../saas/services/saas-db.service.js';
 
-/** Almacena la apariencia en el archivo heredado o en la base central tras la migración. */
+/** Almacena la apariencia global de todos los tenants en la BD `SaaS` (o en archivo heredado si APPEARANCE_STORAGE != 'postgres'). */
 @Injectable()
 export class AppearanceStorageService {
   private readonly file = path.resolve(process.cwd(), 'data', 'tenants_appearance.json');
   private readonly postgres = process.env.APPEARANCE_STORAGE === 'postgres';
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(forwardRef(() => SaasDbService)) private readonly saasDb?: SaasDbService,
+  ) {
     if (process.env.APPEARANCE_STORAGE && !['file', 'postgres'].includes(process.env.APPEARANCE_STORAGE)) {
       throw new Error('APPEARANCE_STORAGE debe ser file o postgres');
     }
@@ -40,6 +44,9 @@ export class AppearanceStorageService {
 
   async get(key: string): Promise<any | null> {
     if (!this.postgres) return this.readFile()[key] ?? null;
+    if (this.saasDb) {
+      return this.saasDb.getAppearance(key);
+    }
     const rows = await this.central().$queryRaw<Array<{ data: any }>>`
       SELECT data FROM saas_tenant_appearance WHERE tenant_key = ${key}
     `;
@@ -55,6 +62,10 @@ export class AppearanceStorageService {
       }
       return;
     }
+    if (this.saasDb) {
+      await this.saasDb.putAppearance(key, data, onlyIfAbsent);
+      return;
+    }
     const serialized = JSON.stringify(data);
     if (onlyIfAbsent) {
       await this.central().$executeRaw`
@@ -68,5 +79,4 @@ export class AppearanceStorageService {
       ON CONFLICT (tenant_key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
     `;
   }
-
 }

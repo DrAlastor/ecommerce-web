@@ -9,6 +9,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -21,6 +22,7 @@ import { decrementPosStock } from './decrement-pos-stock.js';
 
 @Injectable()
 export class PresentialSaleService {
+  private readonly logger = new Logger(PresentialSaleService.name);
   private stripe: Stripe | null = null;
 
   constructor(
@@ -733,7 +735,7 @@ export class PresentialSaleService {
           currency: 'usd',
         };
       } catch (err: any) {
-        console.warn('Error en Stripe POS Session:', err.message);
+        this.logger.warn(`Error en Stripe POS Session: ${err.message}`);
       }
     }
 

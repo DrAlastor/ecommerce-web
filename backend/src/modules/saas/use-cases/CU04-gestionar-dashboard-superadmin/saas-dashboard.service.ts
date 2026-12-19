@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { ConfigService } from '@nestjs/config';
+import { SaasDbService } from '../../services/saas-db.service.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -50,6 +51,7 @@ export class SaasDashboardService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly saasDb: SaasDbService,
   ) {
     this.ensureMetadataFile();
   }
@@ -388,7 +390,29 @@ export class SaasDashboardService {
    * CU04 - Genera el Dashboard Ejecutivo completo para el Superadministrador.
    */
   async getSuperAdminDashboard(filters?: SaasDashboardFilterDto): Promise<SaasDashboardMetricsResponse> {
-    const registry = this.loadTenantsRegistry();
+    const dbCompanies = await this.saasDb.listCompanies();
+    const registry: Record<string, TenantCompanyRecord> =
+      dbCompanies && dbCompanies.length > 0
+        ? Object.fromEntries(
+            dbCompanies.map((r) => [
+              r.codigo_empresa,
+              {
+                codigo_empresa: r.codigo_empresa,
+                razon_social: r.razon_social,
+                nombre_comercial: r.nombre_comercial,
+                nit: r.nit || '',
+                pais: r.pais,
+                ciudad_nombre: r.ciudad_nombre,
+                estado: r.estado,
+                logo_url: r.logo_url || '',
+                planId: r.plan_codigo || undefined,
+                planName: r.plan_nombre || undefined,
+                monthlyFeeUSD: r.precio_mensual !== null ? Number(r.precio_mensual) : undefined,
+                createdAt: r.fecha_creacion ? new Date(r.fecha_creacion).toISOString() : undefined,
+              },
+            ]),
+          )
+        : this.loadTenantsRegistry();
     const metadata = this.loadTenantsMetadata();
 
     const tenantKeys = Object.keys(registry);
@@ -405,15 +429,15 @@ export class SaasDashboardService {
       const reg = registry[key];
       const meta = metadata[key] || {};
 
-      const planId = meta.planId || (key === 'dressly' ? 'EMPRESARIAL' : key === 'urbanly' ? 'PREMIUM' : 'CORPORATIVO');
+      const planId = reg.planId || meta.planId || (key === 'dressly' ? 'EMPRESARIAL' : key === 'urbanly' ? 'PREMIUM' : 'CORPORATIVO');
       const planDef = this.plansCatalog.find((p) => p.id === planId) || this.plansCatalog[1];
-      const status = (meta.status || reg.estado || 'ACTIVO').toUpperCase() as 'ACTIVO' | 'PRUEBA' | 'SUSPENDIDO';
+      const status = (reg.estado || meta.status || 'ACTIVO').toUpperCase() as 'ACTIVO' | 'PRUEBA' | 'SUSPENDIDO';
 
       if (status === 'ACTIVO') activeCount++;
       else if (status === 'PRUEBA') trialCount++;
       else suspendedCount++;
 
-      const monthlyFeeUSD = meta.monthlyFeeUSD !== undefined ? meta.monthlyFeeUSD : planDef.priceUSD;
+      const monthlyFeeUSD = reg.monthlyFeeUSD !== undefined ? reg.monthlyFeeUSD : meta.monthlyFeeUSD !== undefined ? meta.monthlyFeeUSD : planDef.priceUSD;
       if (status === 'ACTIVO') {
         totalMrrUSD += monthlyFeeUSD;
       }

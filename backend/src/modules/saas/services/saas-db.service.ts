@@ -610,4 +610,109 @@ export class SaasDbService implements OnModuleDestroy {
       this.logger.warn(`Error registrando auditoría en BD SaaS: ${err.message}`);
     }
   }
+
+  async getAppearance(tenantKey: string): Promise<any | null> {
+    const pool = this.getPool();
+    if (!pool) return null;
+    try {
+      const res = await pool.query<{ data: any }>(
+        'SELECT data FROM saas_tenant_appearance WHERE tenant_key = $1',
+        [tenantKey],
+      );
+      return res.rows[0]?.data ?? null;
+    } catch (err: any) {
+      this.logger.warn(`Error leyendo apariencia [${tenantKey}] desde BD SaaS: ${err.message}`);
+      return null;
+    }
+  }
+
+  async putAppearance(tenantKey: string, data: unknown, onlyIfAbsent = false): Promise<boolean> {
+    const pool = this.getPool();
+    if (!pool) return false;
+    try {
+      const serialized = JSON.stringify(data);
+      if (onlyIfAbsent) {
+        await pool.query(
+          'INSERT INTO saas_tenant_appearance (tenant_key, data, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (tenant_key) DO NOTHING',
+          [tenantKey, serialized],
+        );
+      } else {
+        await pool.query(
+          'INSERT INTO saas_tenant_appearance (tenant_key, data, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (tenant_key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()',
+          [tenantKey, serialized],
+        );
+      }
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`Error guardando apariencia [${tenantKey}] en BD SaaS: ${err.message}`);
+      return false;
+    }
+  }
+
+  async listDeviceTokens(): Promise<Array<{
+    token: string;
+    platform: string;
+    id_usuario: number | null;
+    tenant: string;
+    updatedAt: string;
+  }> | null> {
+    const pool = this.getPool();
+    if (!pool) return null;
+    try {
+      const res = await pool.query<{
+        token: string;
+        platform: string;
+        id_usuario: number | null;
+        tenant: string;
+        updated_at: Date;
+      }>('SELECT token, platform, id_usuario, tenant, updated_at FROM device_token ORDER BY updated_at DESC');
+      return res.rows.map((r) => ({
+        token: r.token,
+        platform: r.platform,
+        id_usuario: r.id_usuario,
+        tenant: r.tenant,
+        updatedAt: new Date(r.updated_at).toISOString(),
+      }));
+    } catch (err: any) {
+      this.logger.warn(`Error leyendo device_token desde BD SaaS: ${err.message}`);
+      return null;
+    }
+  }
+
+  async upsertDeviceToken(record: {
+    token: string;
+    platform: string;
+    id_usuario?: number | string | null;
+    tenant: string;
+  }): Promise<boolean> {
+    const pool = this.getPool();
+    if (!pool) return false;
+    try {
+      const userId = record.id_usuario !== undefined && record.id_usuario !== null && /^\d+$/.test(String(record.id_usuario))
+        ? Number(record.id_usuario)
+        : null;
+      await pool.query(
+        `
+          INSERT INTO device_token (token, platform, id_usuario, tenant, updated_at)
+          VALUES ($1, $2, $3, $4, NOW())
+          ON CONFLICT (token) DO UPDATE SET
+            platform = EXCLUDED.platform,
+            id_usuario = EXCLUDED.id_usuario,
+            tenant = EXCLUDED.tenant,
+            updated_at = NOW()
+        `,
+        [record.token, record.platform, userId, record.tenant],
+      );
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`Error guardando device_token en BD SaaS: ${err.message}`);
+      return false;
+    }
+  }
+
+  async deleteDeviceToken(token: string): Promise<void> {
+    const pool = this.getPool();
+    if (!pool) return;
+    await pool.query('DELETE FROM device_token WHERE token = $1', [token]).catch(() => {});
+  }
 }

@@ -4,7 +4,7 @@
  * para nuevas empresas que se suscriben a los planes del SaaS FashionStore.
  */
 
-import { Body, Controller, Get, Param, Post, Headers, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { Body, Controller, Get, Logger, Param, Post, Headers, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { Stripe } from 'stripe';
@@ -102,6 +102,7 @@ export class CreateSaasCheckoutDto {
 
 @Controller('sales-billing/saas')
 export class SaasCheckoutController {
+  private readonly logger = new Logger(SaasCheckoutController.name);
   private stripe: Stripe | null = null;
 
   constructor(private readonly configService: ConfigService) {
@@ -154,7 +155,7 @@ export class SaasCheckoutController {
 
       if (!response.ok) {
         const errorText = await response.text();
-        console.warn('Stereum API responded with status:', response.status, errorText);
+        this.logger.warn(`Stereum API responded with status ${response.status}: ${errorText}`);
         throw new Error(`Stereum API error ${response.status}: ${errorText}`);
       }
 
@@ -171,7 +172,7 @@ export class SaasCheckoutController {
         payment_link: data.payment_link || null,
       };
     } catch (err: any) {
-      console.error('Error al generar cobro en Stereum:', err.message);
+      this.logger.error(`Error al generar cobro en Stereum: ${err.message}`);
       // Fallback seguro de prueba para continuidad operativa si la red externa fluctúa
       return {
         success: true,

@@ -9,6 +9,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -21,6 +22,7 @@ import { ProcessDigitalPurchaseDto } from './dto/checkout.dto.js';
 
 @Injectable()
 export class DigitalPurchaseService {
+  private readonly logger = new Logger(DigitalPurchaseService.name);
   private stripe: Stripe | null = null;
 
   constructor(
@@ -77,7 +79,7 @@ export class DigitalPurchaseService {
           currency: 'usd',
         };
       } catch (stripeError: any) {
-        console.warn('Error al conectar con Stripe API, usando fallback simulado:', stripeError?.message);
+        this.logger.warn(`Error al conectar con Stripe API, usando fallback simulado: ${stripeError?.message}`);
       }
     }
 
@@ -176,7 +178,7 @@ export class DigitalPurchaseService {
           currency: 'usd',
         };
       } catch (err: any) {
-        console.warn('Error en Stripe Checkout Session:', err.message);
+        this.logger.warn(`Error en Stripe Checkout Session: ${err.message}`);
       }
     }
 

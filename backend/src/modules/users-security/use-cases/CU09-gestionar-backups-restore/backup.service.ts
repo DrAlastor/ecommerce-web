@@ -277,7 +277,7 @@ export class BackupService {
         id: backupId,
         nombre_archivo: filename,
         version: '1.0.0',
-        tenant: 'dressly',
+        tenant: tenantKey,
         fecha_creacion: new Date().toISOString(),
         total_tablas: Object.keys(exportedTables).length,
         total_registros: totalRecords,
