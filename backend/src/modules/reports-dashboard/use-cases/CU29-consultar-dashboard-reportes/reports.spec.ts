@@ -178,5 +178,28 @@ describe('CU27 - Reports and Dashboard Services', () => {
       expect(managerPreview.roleDashboard.role).toBe('manager');
       expect(managerPreview.roleDashboard.manager).toBeDefined();
     });
+
+    it('debe excluir ventas canceladas, anuladas, rechazadas o pendientes y reportar Tasa de Devolución', async () => {
+      const adminUser = { id_usuario: 1, id_rol: 1, rol: 'Administrador', email: 'admin@dressly.com' };
+      mockPrisma.orden_compra = { findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.venta.findMany.mockResolvedValue([
+        { id_venta: 1, codigo_factura: 'F-1', fecha_venta: new Date(), tipo_venta: 'digital', subtotal: 200, descuento: 0, total: 200, estado: 'Pagada', pago: [] },
+        { id_venta: 2, codigo_factura: 'F-2', fecha_venta: new Date(), tipo_venta: 'presencial', subtotal: 300, descuento: 0, total: 300, estado: 'Pagada', pago: [] },
+      ]);
+      mockPrisma.devolucion.count.mockResolvedValue(1);
+
+      const report = await reportsService.generateReport({ tipo_reporte: ReportType.ECONOMIC }, adminUser);
+      expect(mockPrisma.venta.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            estado: { notIn: expect.arrayContaining(['cancelada', 'Cancelada', 'anulada', 'pendiente', 'Pendiente']) },
+          }),
+        }),
+      );
+      const returnRate = report.indicators.find((i) => i.label === 'Tasa de Devolución');
+      expect(returnRate?.value).toBe(50);
+      const margin = report.indicators.find((i) => i.label === 'Margen Estimado');
+      expect(margin?.description).toMatch(/no equivale a margen bruto contable/i);
+    });
   });
 });

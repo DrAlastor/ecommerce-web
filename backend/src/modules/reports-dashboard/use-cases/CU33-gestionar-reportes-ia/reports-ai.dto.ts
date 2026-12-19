@@ -62,6 +62,11 @@ export class AiChatQueryDto {
 
 export interface AiChatResponse {
   reply: string;
+  /** Narrativa textual generada por el LLM (separada de los datos calculados). */
+  narrative?: string;
+  /** Verdadero cuando la pregunta es ambigua y requiere precisar el criterio (ej. ingresos vs unidades). */
+  needsClarification?: boolean;
+  clarificationQuestion?: string;
   suggestedAction?: {
     type: 'run_qbe' | 'navigate_report' | 'export';
     label: string;

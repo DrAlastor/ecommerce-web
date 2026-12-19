@@ -1,12 +1,19 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import { tenantStorage } from './tenant-context.js';
-import { planAllowsFunction } from './plan-access.js';
+import {
+  clearPlanAccessCache,
+  planAllowsFunction,
+  setPlanAccessCache,
+} from './plan-access.js';
 import { validate } from 'class-validator';
 import { UpdateAppearanceDto } from '../../modules/users-security/use-cases/CU08-personalizar-apariencia/dto/appearance.dto.js';
 vi.mock('node:fs', async importOriginal => ({...await importOriginal<typeof import('node:fs')>(), readFileSync: vi.fn()}));
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  clearPlanAccessCache();
+  vi.restoreAllMocks();
+});
 describe('Restricciones por plan y edición de apariencia', () => {
   for (const [code, ia, ml] of [['BASICO',false,false], ['PREMIUM',true,false], ['CORPORATIVO',true,true]] as const) {
     it(`aplica capacidades de ${code} sin depender del rol`, () => {
@@ -83,6 +90,46 @@ describe('Plan efectivo administrado por SaaS', () => {
     ]);
     tenantStorage.run({ tenantId: 'tienda' }, () => {
       expect(planAllowsFunction('Gestionar reportes qbe')).toBe(false);
+    });
+  });
+
+  it('prioriza el caché cargado desde PostgreSQL SaaS sobre los JSON locales', () => {
+    vi.mocked(fs.readFileSync).mockClear();
+    mockFiles(
+      { urbanly: { plan_id: 'EMPRESARIAL' } },
+      { urbanly: { planId: 'EMPRESARIAL' } },
+      [{ codigo: 'EMPRESARIAL', activo: true, permite_ia_reportes: true, permite_ml_analytics: true }],
+    );
+    setPlanAccessCache({
+      tenantPlans: { urbanly: 'PREMIUM', dressly: 'EMPRESARIAL', auronhouse: 'BASICO' },
+      plans: {
+        BASICO: { activo: true, ia: false, ml: false },
+        PREMIUM: { activo: true, ia: true, ml: false },
+        EMPRESARIAL: { activo: true, ia: true, ml: true },
+      },
+    });
+    tenantStorage.run({ tenantId: 'urbanly' }, () => {
+      expect(planAllowsFunction('Gestionar reportes qbe')).toBe(true);
+      expect(planAllowsFunction('Predicciones Machine Learning')).toBe(false);
+    });
+    tenantStorage.run({ tenantId: 'dressly' }, () => {
+      expect(planAllowsFunction('Predicciones Machine Learning')).toBe(true);
+    });
+    tenantStorage.run({ tenantId: 'desconocida' }, () => {
+      expect(planAllowsFunction('Gestionar reportes qbe')).toBe(false);
+    });
+    expect(fs.readFileSync).not.toHaveBeenCalled();
+  });
+
+  it('falla cerrado sin lanzar ENOENT cuando no existen JSON locales ni caché de BD', () => {
+    const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    vi.mocked(fs.readFileSync).mockImplementation(() => {
+      throw enoent;
+    });
+    tenantStorage.run({ tenantId: 'tienda' }, () => {
+      expect(planAllowsFunction('Gestionar productos')).toBe(true);
+      expect(planAllowsFunction('Gestionar reportes qbe')).toBe(false);
+      expect(planAllowsFunction('Predicciones Machine Learning')).toBe(false);
     });
   });
 });

@@ -70,26 +70,32 @@ describe('Critical security fixes (SEC-01, SEC-02, SEC-04)', () => {
     expect(sendSpy).not.toHaveBeenCalled();
   });
 
-  it('SEC-04: rejects Admin123* password bypass and rejects non-SUPER_ADMIN JWTs', async () => {
+  it('SEC-04: rejects password bypass, fails closed without DB user, and rejects non-SUPER_ADMIN JWTs', async () => {
     const differentHash = await bcrypt.hash('DifferentStrongPassword!2026', 10);
     const jwtService = {
       sign: vi.fn(),
       verify: vi.fn().mockReturnValue({ email: 'superadmin@fashionstore.com', role: 'Cliente' }),
     };
-    const configService = { get: vi.fn().mockReturnValue(undefined) };
+    const saasDb = {
+      findMasterUserByEmail: vi.fn().mockResolvedValue({
+        id: 1,
+        nombre: 'Super',
+        apellido: 'Admin',
+        email: 'superadmin@fashionstore.com',
+        passwordHash: differentHash,
+        rolGlobal: 'SUPER_ADMIN',
+        activo: true,
+      }),
+    };
     const bitacoraService = { logAction: vi.fn() };
-    const saasAuth = new SaasAuthService(jwtService as any, configService as any, bitacoraService as any);
+    const saasAuth = new SaasAuthService(jwtService as any, saasDb as any, bitacoraService as any);
 
-    vi.spyOn(saasAuth as any, 'findUserInSaaSDatabase').mockResolvedValue({
-      id: 1,
-      nombre: 'Super',
-      apellido: 'Admin',
-      email: 'superadmin@fashionstore.com',
-      passwordHash: differentHash,
-      rolGlobal: 'SUPER_ADMIN',
-      activo: true,
-    });
+    await expect(
+      saasAuth.login({ email: 'superadmin@fashionstore.com', password: 'Admin123*' }),
+    ).rejects.toThrow(UnauthorizedException);
 
+    // Fail-closed: si PostgreSQL SaaS no devuelve usuario, no existe respaldo local
+    saasDb.findMasterUserByEmail.mockResolvedValueOnce(null);
     await expect(
       saasAuth.login({ email: 'superadmin@fashionstore.com', password: 'Admin123*' }),
     ).rejects.toThrow(UnauthorizedException);

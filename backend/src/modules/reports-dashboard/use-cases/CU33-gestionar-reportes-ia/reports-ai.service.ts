@@ -29,6 +29,7 @@ import {
 @Injectable()
 export class ReportsAiService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ReportsAiService.name);
+  private readonly defaultGroqModel = 'qwen/qwen3.8-27b';
   private readonly geminiModel = 'gemini-3.5-flash-lite';
   private readOnlyPool?: pg.Pool;
 
@@ -52,26 +53,32 @@ export class ReportsAiService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Garantiza de forma idempotente que el usuario de solo lectura para la IA exista en PostgreSQL
+   * Verifica de forma idempotente el rol de solo lectura cuando existe `AI_READONLY_PASSWORD`.
+   * Sin contraseñas hardcodeadas ni nombres de base de datos fijos.
    */
   private async ensureAiDatabaseUser(): Promise<void> {
     const mainDbUrl = this.configService.get<string>('DATABASE_URL') || process.env.DATABASE_URL;
-    if (!mainDbUrl) return;
+    const aiPass = (this.configService.get<string>('AI_READONLY_PASSWORD') || process.env.AI_READONLY_PASSWORD || '').trim();
+    if (!mainDbUrl || !aiPass) return;
 
     try {
+      const dbName = new URL(mainDbUrl).pathname.replace(/^\//, '').replace(/[^a-zA-Z0-9_]/g, '');
+      const escapedPass = aiPass.replace(/'/g, "''");
       const pool = new Pool({ connectionString: mainDbUrl });
       await pool.query(`
         DO $$
         BEGIN
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ai_readonly') THEN
-            CREATE ROLE ai_readonly WITH LOGIN PASSWORD 'ai_readonly_secure_pass_2026';
+            CREATE ROLE ai_readonly WITH LOGIN PASSWORD '${escapedPass}';
           ELSE
-            ALTER ROLE ai_readonly WITH LOGIN PASSWORD 'ai_readonly_secure_pass_2026';
+            ALTER ROLE ai_readonly WITH LOGIN PASSWORD '${escapedPass}';
           END IF;
         END
         $$;
       `);
-      await pool.query('GRANT CONNECT ON DATABASE dressly_db TO ai_readonly;').catch(() => {});
+      if (dbName) {
+        await pool.query(`GRANT CONNECT ON DATABASE "${dbName}" TO ai_readonly;`).catch(() => {});
+      }
       await pool.query('GRANT USAGE ON SCHEMA public TO ai_readonly;').catch(() => {});
       await pool.query('GRANT SELECT ON ALL TABLES IN SCHEMA public TO ai_readonly;').catch(() => {});
       await pool.query('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ai_readonly;').catch(() => {});
@@ -84,15 +91,16 @@ export class ReportsAiService implements OnModuleInit, OnModuleDestroy {
       await pool.end();
       this.logger.log('Rol de base de datos ai_readonly verificado y activo en PostgreSQL.');
     } catch (err: any) {
-      this.logger.warn(`No se pudo autoverificar ai_readonly con superusuario: ${err.message}`);
+      this.logger.warn(`No se pudo autoverificar ai_readonly: ${err.message}`);
     }
   }
 
   private initReadOnlyPool(): void {
-    const aiUrl =
-      this.configService.get<string>('AI_DATABASE_URL') ||
-      process.env.AI_DATABASE_URL ||
-      'postgresql://ai_readonly:ai_readonly_secure_pass_2026@localhost:5433/dressly_db?schema=public';
+    const aiUrl = (this.configService.get<string>('AI_DATABASE_URL') || process.env.AI_DATABASE_URL || '').trim();
+    if (!aiUrl) {
+      this.logger.log('AI_DATABASE_URL no configurada; consultas directas usarán Prisma con el contexto del tenant.');
+      return;
+    }
 
     try {
       this.readOnlyPool = new Pool({ connectionString: aiUrl });
@@ -102,8 +110,24 @@ export class ReportsAiService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private getGroqApiKey(): string | null {
+    const key =
+      this.configService.get<string>('GROQ_API_KEY') ||
+      process.env.GROQ_API_KEY ||
+      '';
+    return key.trim() ? key.trim().replace(/^["']|["']$/g, '') : null;
+  }
+
+  private getGroqModel(): string {
+    const model =
+      this.configService.get<string>('GROQ_MODEL') ||
+      process.env.GROQ_MODEL ||
+      this.defaultGroqModel;
+    return model.trim() || this.defaultGroqModel;
+  }
+
   /**
-   * Obtiene la clave de API de Gemini desde las variables de entorno
+   * Obtiene la clave de API de Gemini desde las variables de entorno (proveedor secundario)
    */
   private getApiKey(): string | null {
     const key =
@@ -111,6 +135,109 @@ export class ReportsAiService implements OnModuleInit, OnModuleDestroy {
       process.env.GEMINI_API_KEY ||
       '';
     return key.trim() ? key.trim().replace(/^["']|["']$/g, '') : null;
+  }
+
+  private hasLlmConfigured(): boolean {
+    return Boolean(this.getGroqApiKey() || this.getApiKey());
+  }
+
+  private getActiveEngineLabel(): string {
+    if (this.getGroqApiKey()) return `groq:${this.getGroqModel()}`;
+    if (this.getApiKey()) return 'gemini-3.5-flash';
+    return 'local-heuristic';
+  }
+
+  private sanitizeLlmText(text: string): string {
+    return text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  }
+
+  /**
+   * Detecta preguntas abiertas ambiguas según las reglas de Grupo20.pdf (ej. "mejores productos" sin criterio).
+   */
+  private detectAmbiguousQuery(message: string): string | null {
+    const norm = message.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const asksBestProducts = /\b(mejores|top|destacados|principales)\s+(productos?|prendas?|articulos?|items?)\b/.test(norm);
+    const hasCriterion = /\b(ingresos?|ventas?|facturacion|monto|dinero|bs|bolivianos|recaudacion|unidades?|cantidad|volumen|mas vendidos?|vendidos?|rotacion)\b/.test(norm);
+    if (asksBestProducts && !hasCriterion) {
+      return 'Para mostrar "los mejores productos" con precisión, ¿prefieres ordenarlos por **ingresos generados (Bs.)** o por **unidades vendidas**?';
+    }
+    const asksBestBranch = /\b(mejor|top|principal)\s+(sucursal|tienda)\b/.test(norm);
+    if (asksBestBranch && !hasCriterion) {
+      return 'Para identificar la mejor sucursal, ¿prefieres compararla por **ingresos netos (Bs.)** o por **cantidad de ventas/unidades**?';
+    }
+    return null;
+  }
+
+  /**
+   * Llama a Groq (API compatible con OpenAI) con timeout controlado.
+   */
+  private async callGroq(prompt: string, timeoutMs = 12000): Promise<string | null> {
+    const apiKey = this.getGroqApiKey();
+    if (!apiKey) return null;
+
+    const model = this.getGroqModel();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Eres un analista de inteligencia de negocios. Responde únicamente con los datos proporcionados, sin inventar cifras ni usar emojis.',
+            },
+            { role: 'user', content: prompt },
+          ],
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        this.logger.warn(`Groq API returned status ${response.status}: ${await response.text()}`);
+        return null;
+      }
+
+      const json: any = await response.json();
+      const content = json.choices?.[0]?.message?.content;
+      return typeof content === 'string' && content.trim() ? this.sanitizeLlmText(content) : null;
+    } catch (err: any) {
+      if (err.name === 'AbortError') {
+        this.logger.warn(`Groq API call timed out after ${timeoutMs}ms`);
+      } else {
+        this.logger.warn(`Error calling Groq API: ${err.message}`);
+      }
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  /**
+   * Ejecuta el prompt contra el mejor proveedor disponible: Groq -> Gemini -> null (fallback heurístico).
+   */
+  private async callLlm(prompt: string, timeoutMs = 12000): Promise<{ text: string; engine: string } | null> {
+    if (this.getGroqApiKey()) {
+      const groqText = await this.callGroq(prompt, timeoutMs);
+      if (groqText) {
+        return { text: groqText, engine: `groq:${this.getGroqModel()}` };
+      }
+    }
+    if (this.getApiKey()) {
+      const geminiText = await this.callGemini(prompt, timeoutMs);
+      if (geminiText) {
+        return { text: this.sanitizeLlmText(geminiText), engine: 'gemini-3.5-flash' };
+      }
+    }
+    return null;
   }
 
   /**
@@ -171,8 +298,7 @@ export class ReportsAiService implements OnModuleInit, OnModuleDestroy {
       return this.nlpService.interpretPrompt('');
     }
 
-    const apiKey = this.getApiKey();
-    if (apiKey) {
+    if (this.hasLlmConfigured()) {
       try {
         const systemDateStr = new Date().toISOString().split('T')[0];
         const threeMonthsAgoDate = new Date();
@@ -232,9 +358,9 @@ Genera una respuesta en formato JSON EXACTO con la siguiente estructura (sin for
 }
 `;
 
-        const responseText = await this.callGemini(geminiPrompt, 6000);
-        if (responseText) {
-          const cleanJson = responseText
+        const llmResult = await this.callLlm(geminiPrompt, 8000);
+        if (llmResult?.text) {
+          const cleanJson = llmResult.text
             .replace(/```json/gi, '')
             .replace(/```/g, '')
             .trim();
@@ -338,9 +464,8 @@ Genera una respuesta en formato JSON EXACTO con la siguiente estructura (sin for
    */
   async generateReportAnalysis(dto: GenerateReportAiAnalysisDto): Promise<AiReportAnalysis> {
     const { entity, rows, totalRows, userPrompt } = dto;
-    const apiKey = this.getApiKey();
 
-    if (apiKey && rows.length > 0) {
+    if (this.hasLlmConfigured() && rows.length > 0) {
       try {
         const sampleRows = rows.slice(0, 15);
         const dataSampleString = JSON.stringify(sampleRows, null, 2);
@@ -372,9 +497,9 @@ Genera un diagnóstico ejecutivo profundo en formato JSON EXACTO (sin markdown, 
 }
 `;
 
-        const responseText = await this.callGemini(geminiPrompt, 7000);
-        if (responseText) {
-          const cleanJson = responseText
+        const llmResult = await this.callLlm(geminiPrompt, 9000);
+        if (llmResult?.text) {
+          const cleanJson = llmResult.text
             .replace(/```json/gi, '')
             .replace(/```/g, '')
             .trim();
@@ -387,12 +512,12 @@ Genera un diagnóstico ejecutivo profundo en formato JSON EXACTO (sin markdown, 
               alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
               recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
               generatedAt: new Date().toISOString(),
-              engine: 'gemini-3.5-flash',
+              engine: llmResult.engine,
             };
           }
         }
       } catch (err: any) {
-        this.logger.warn(`Error generating Gemini report analysis: ${err.message}`);
+        this.logger.warn(`Error generating LLM report analysis: ${err.message}`);
       }
     }
 
@@ -772,26 +897,38 @@ Genera un diagnóstico ejecutivo profundo en formato JSON EXACTO (sin markdown, 
       const columns = [{key:'nombre',label:employee ? 'Empleado' : branch ? 'Sucursal' : 'Producto'},{key:'unidades',label:'Unidades vendidas'},{key:'importe',label:'Importe (Bs)'}];
       return {reply: rows.length ? rows.map((r, index) => (index + 1) + '. ' + r.nombre + ': ' + r.unidades + ' unidades, Bs ' + Number(r.importe).toFixed(2)).join('\n') : 'No hay ventas pagadas para el periodo consultado' + (today ? ' (hoy, Bolivia).' : '.'), queryResult:{entity:'venta',entityName:'Ventas',totalCount:rows.length,columns,rows},engine:'Consulta de ventas del tenant'};
     }
-    const apiKey = this.getApiKey();
+    // 0. Detectar consultas ambiguas (regla Grupo20.pdf 1.6.1.4)
+    const clarificationQuestion = this.detectAmbiguousQuery(rawMsg);
+    if (clarificationQuestion) {
+      return {
+        reply: clarificationQuestion,
+        narrative: clarificationQuestion,
+        needsClarification: true,
+        clarificationQuestion,
+        engine: 'validation-clarification',
+      };
+    }
+
+    const llmConfigured = this.hasLlmConfigured();
 
     // 1. Detectar saludos o preguntas de presentación generales
     const isGreeting = /^(hola|buen(os)?\s*(d[ií]as?|tardes?|noches?)|qui[eé]n\s*eres|qu[eé]\s*puedes\s*hacer|ayuda|help)\b/i.test(rawMsg);
     if (isGreeting) {
       return {
-        reply: 'Hola. Soy tu consultor de inteligencia de negocios para Dressly Boutique. Puedo analizar los datos del sistema en tiempo real y responderte consultas ejecutivas sobre ventas, inventario por sucursal, rendimiento de prendas, reservas y clientes. ¿En qué indicador te gustaría profundizar hoy?',
+        reply: 'Hola. Soy tu consultor de inteligencia de negocios. Puedo analizar los datos del sistema en tiempo real y responderte consultas ejecutivas sobre ventas, inventario por sucursal, rendimiento de prendas, reservas y clientes. ¿En qué indicador te gustaría profundizar hoy?',
         keyMetrics: [
-          { label: 'Sistema', value: 'Dressly AI', trend: 'neutral' },
+          { label: 'Sistema', value: 'Analytics AI', trend: 'neutral' },
           { label: 'Analítica', value: 'Tiempo Real', trend: 'up' },
           { label: 'Acceso BD', value: 'Solo Lectura', trend: 'neutral' },
         ],
-        engine: apiKey ? 'gemini-3.5-flash' : 'local-heuristic',
+        engine: this.getActiveEngineLabel(),
       };
     }
 
     // 2. Intentar ejecución directa en PostgreSQL con el usuario ai_readonly (0ms latencia, datos reales)
     const directResult = await this.executeDirectAiQuery(rawMsg);
     if (directResult) {
-      if (apiKey) {
+      if (llmConfigured) {
         try {
           const geminiPrompt = `
 Eres "Dressly AI Analytics", consultor analítico ejecutivo de Dressly Boutique.
@@ -812,9 +949,9 @@ INSTRUCCIONES CLAVE:
   ]
 }
 `;
-          const responseText = await this.callGemini(geminiPrompt, 12000);
-          if (responseText) {
-            const cleanJson = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
+          const llmResult = await this.callLlm(geminiPrompt, 12000);
+          if (llmResult?.text) {
+            const cleanJson = llmResult.text.replace(/```json/gi, '').replace(/```/g, '').trim();
             const parsed = JSON.parse(cleanJson);
             if (parsed && parsed.reply) {
               let finalReply = parsed.reply;
@@ -823,16 +960,17 @@ INSTRUCCIONES CLAVE:
               }
               return {
                 reply: finalReply,
+                narrative: parsed.reply,
                 keyMetrics:
                   Array.isArray(parsed.keyMetrics) && parsed.keyMetrics.length > 0
                     ? parsed.keyMetrics
                     : directResult.keyMetrics,
-                engine: 'Gemini 3.5 Flash Lite + ai_readonly DB',
+                engine: `${llmResult.engine} + ai_readonly DB`,
               };
             }
           }
         } catch (err: any) {
-          this.logger.warn(`Gemini enrichment failed, using local DB synthesis: ${err.message}`);
+          this.logger.warn(`LLM enrichment failed, using local DB synthesis: ${err.message}`);
         }
       }
 
@@ -874,8 +1012,8 @@ INSTRUCCIONES CLAVE:
       totalCount,
     );
 
-    // 5. Generar respuesta ejecutiva, directa y concisa con Gemini si la API key está disponible
-    if (apiKey) {
+    // 5. Generar respuesta ejecutiva, directa y concisa con el LLM disponible (Groq -> Gemini)
+    if (llmConfigured) {
       try {
         const historyContext = (history || [])
           .slice(-4)
@@ -916,9 +1054,9 @@ Responde ÚNICAMENTE en formato JSON EXACTO:
 }
 `;
 
-        const responseText = await this.callGemini(geminiPrompt, 8000);
-        if (responseText) {
-          const cleanJson = responseText
+        const llmResult = await this.callLlm(geminiPrompt, 9000);
+        if (llmResult?.text) {
+          const cleanJson = llmResult.text
             .replace(/```json/gi, '')
             .replace(/```/g, '')
             .trim();
@@ -927,16 +1065,17 @@ Responde ÚNICAMENTE en formato JSON EXACTO:
           if (parsed && parsed.reply) {
             return {
               reply: parsed.reply,
+              narrative: parsed.reply,
               keyMetrics:
                 Array.isArray(parsed.keyMetrics) && parsed.keyMetrics.length > 0
                   ? parsed.keyMetrics
                   : keyMetrics,
-              engine: 'gemini-3.5-flash',
+              engine: llmResult.engine,
             };
           }
         }
       } catch (err: any) {
-        this.logger.warn(`Error generating explained report with Gemini: ${err.message}`);
+        this.logger.warn(`Error generating explained report with LLM: ${err.message}`);
       }
     }
 

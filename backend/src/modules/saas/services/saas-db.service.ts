@@ -1,7 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'node:crypto';
 import pkg from 'pg';
+import { setPlanAccessCache, type PlanAccessEntry } from '../../../common/tenant/plan-access.js';
 const { Pool } = pkg;
 
 export interface SaasCompanyRow {
@@ -45,20 +46,58 @@ export interface SaasBackupDbRow {
   nombre_comercial: string;
   nombre_database: string;
   nombre_archivo: string;
+  ruta_storage: string | null;
+  container_blob: string | null;
   tamano_bytes: string | number;
   estado: string;
   fecha_creacion: Date;
   tipo_backup: string | null;
   solicitado_por: string | null;
   checksum_sha256: string | null;
+  job_id: string | null;
+  total_tablas: number | null;
+  total_registros: number | null;
+  descripcion: string | null;
+}
+
+export interface SaasPlanDbRow {
+  id: number;
+  codigo: string;
+  nombre: string;
+  tipo_plan: string;
+  descripcion: string;
+  precio_mensual: string | number;
+  precio_anual: string | number;
+  moneda: string;
+  duracion_prueba_dias: number;
+  requiere_pago: boolean;
+  limite_usuarios: number;
+  limite_sucursales: number;
+  limite_almacenes: number;
+  limite_productos: number;
+  permite_offline: boolean;
+  permite_ia_reportes: boolean;
+  permite_ml_analytics: boolean;
+  fecha_creacion: Date | null;
+  fecha_modificacion: Date | null;
+  activo: boolean;
 }
 
 @Injectable()
-export class SaasDbService implements OnModuleDestroy {
+export class SaasDbService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SaasDbService.name);
   private pool: pkg.Pool | null = null;
+  private planCacheTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly configService: ConfigService) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.refreshPlanCache();
+    this.planCacheTimer = setInterval(() => {
+      void this.refreshPlanCache();
+    }, 60_000);
+    this.planCacheTimer.unref?.();
+  }
 
   private getPool(): pkg.Pool | null {
     if (this.pool) return this.pool;
@@ -84,9 +123,242 @@ export class SaasDbService implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
+    if (this.planCacheTimer) {
+      clearInterval(this.planCacheTimer);
+      this.planCacheTimer = null;
+    }
     if (this.pool) {
       await this.pool.end().catch(() => {});
       this.pool = null;
+    }
+  }
+
+  /**
+   * Actualiza el caché sincrónico de `plan-access.ts` desde PostgreSQL SaaS
+   * (`planes_suscripcion` + `suscripcion` activa de cada empresa).
+   */
+  async refreshPlanCache(): Promise<boolean> {
+    const pool = this.getPool();
+    if (!pool) return false;
+    try {
+      const [plansRes, tenantsRes] = await Promise.all([
+        pool.query<{
+          codigo: string;
+          activo: boolean;
+          permite_ia_reportes: boolean;
+          permite_ml_analytics: boolean;
+        }>('SELECT codigo, activo, permite_ia_reportes, permite_ml_analytics FROM planes_suscripcion'),
+        pool.query<{ codigo_empresa: string; plan_codigo: string | null }>(`
+          SELECT
+            e.codigo_empresa,
+            pl.codigo AS plan_codigo
+          FROM empresa e
+          LEFT JOIN LATERAL (
+            SELECT plan_id
+            FROM suscripcion
+            WHERE empresa_id = e.id AND estado = 'ACTIVO'
+            ORDER BY id DESC
+            LIMIT 1
+          ) s ON true
+          LEFT JOIN planes_suscripcion pl ON pl.id = s.plan_id
+        `),
+      ]);
+      const plans: Record<string, PlanAccessEntry> = {};
+      for (const p of plansRes.rows) {
+        if (!p.codigo) continue;
+        plans[p.codigo.trim().toUpperCase()] = {
+          activo: p.activo !== false,
+          ia: Boolean(p.permite_ia_reportes),
+          ml: Boolean(p.permite_ml_analytics),
+        };
+      }
+      const tenantPlans: Record<string, string> = {};
+      for (const t of tenantsRes.rows) {
+        if (t.codigo_empresa && t.plan_codigo) {
+          tenantPlans[t.codigo_empresa.trim().toLowerCase()] = t.plan_codigo.trim().toUpperCase();
+        }
+      }
+      setPlanAccessCache({ tenantPlans, plans });
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`No se pudo refrescar caché de planes desde BD SaaS: ${err.message}`);
+      return false;
+    }
+  }
+
+  async listPlans(): Promise<SaasPlanDbRow[] | null> {
+    const pool = this.getPool();
+    if (!pool) return null;
+    try {
+      const res = await pool.query<SaasPlanDbRow>(
+        'SELECT * FROM planes_suscripcion ORDER BY id ASC',
+      );
+      return res.rows;
+    } catch (err: any) {
+      this.logger.warn(`Error leyendo planes_suscripcion desde BD SaaS: ${err.message}`);
+      return null;
+    }
+  }
+
+  async createPlan(payload: {
+    codigo: string;
+    nombre: string;
+    tipo_plan: string;
+    descripcion: string;
+    precio_mensual: number;
+    precio_anual: number;
+    moneda: string;
+    duracion_prueba_dias: number;
+    requiere_pago: boolean;
+    limite_usuarios: number;
+    limite_sucursales: number;
+    limite_almacenes: number;
+    limite_productos: number;
+    permite_offline: boolean;
+    permite_ia_reportes: boolean;
+    permite_ml_analytics: boolean;
+    activo: boolean;
+  }): Promise<SaasPlanDbRow | null> {
+    const pool = this.getPool();
+    if (!pool) return null;
+    try {
+      const res = await pool.query<SaasPlanDbRow>(
+        `
+          INSERT INTO planes_suscripcion (
+            codigo, nombre, tipo_plan, descripcion, precio_mensual, precio_anual,
+            moneda, duracion_prueba_dias, requiere_pago, limite_usuarios,
+            limite_sucursales, limite_almacenes, limite_productos, permite_offline,
+            permite_ia_reportes, permite_ml_analytics, fecha_creacion, fecha_modificacion, activo
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW(), $17
+          ) RETURNING *
+        `,
+        [
+          payload.codigo,
+          payload.nombre,
+          payload.tipo_plan,
+          payload.descripcion,
+          payload.precio_mensual,
+          payload.precio_anual,
+          payload.moneda,
+          payload.duracion_prueba_dias,
+          payload.requiere_pago,
+          payload.limite_usuarios,
+          payload.limite_sucursales,
+          payload.limite_almacenes,
+          payload.limite_productos,
+          payload.permite_offline,
+          payload.permite_ia_reportes,
+          payload.permite_ml_analytics,
+          payload.activo,
+        ],
+      );
+      await this.refreshPlanCache();
+      return res.rows[0] ?? null;
+    } catch (err: any) {
+      this.logger.warn(`Error creando plan en BD SaaS: ${err.message}`);
+      return null;
+    }
+  }
+
+  async updatePlan(
+    id: number,
+    payload: {
+      nombre?: string | null;
+      tipo_plan?: string | null;
+      descripcion?: string | null;
+      precio_mensual?: number | null;
+      precio_anual?: number | null;
+      moneda?: string | null;
+      duracion_prueba_dias?: number | null;
+      requiere_pago?: boolean | null;
+      limite_usuarios?: number | null;
+      limite_sucursales?: number | null;
+      limite_almacenes?: number | null;
+      limite_productos?: number | null;
+      permite_offline?: boolean | null;
+      permite_ia_reportes?: boolean | null;
+      permite_ml_analytics?: boolean | null;
+      activo?: boolean | null;
+    },
+  ): Promise<SaasPlanDbRow | null> {
+    const pool = this.getPool();
+    if (!pool) return null;
+    try {
+      const res = await pool.query<SaasPlanDbRow>(
+        `
+          UPDATE planes_suscripcion SET
+            nombre = COALESCE($1, nombre),
+            tipo_plan = COALESCE($2, tipo_plan),
+            descripcion = COALESCE($3, descripcion),
+            precio_mensual = COALESCE($4, precio_mensual),
+            precio_anual = COALESCE($5, precio_anual),
+            moneda = COALESCE($6, moneda),
+            duracion_prueba_dias = COALESCE($7, duracion_prueba_dias),
+            requiere_pago = COALESCE($8, requiere_pago),
+            limite_usuarios = COALESCE($9, limite_usuarios),
+            limite_sucursales = COALESCE($10, limite_sucursales),
+            limite_almacenes = COALESCE($11, limite_almacenes),
+            limite_productos = COALESCE($12, limite_productos),
+            permite_offline = COALESCE($13, permite_offline),
+            permite_ia_reportes = COALESCE($14, permite_ia_reportes),
+            permite_ml_analytics = COALESCE($15, permite_ml_analytics),
+            activo = COALESCE($16, activo),
+            fecha_modificacion = NOW()
+          WHERE id = $17
+          RETURNING *
+        `,
+        [
+          payload.nombre ?? null,
+          payload.tipo_plan ?? null,
+          payload.descripcion ?? null,
+          payload.precio_mensual ?? null,
+          payload.precio_anual ?? null,
+          payload.moneda ?? null,
+          payload.duracion_prueba_dias ?? null,
+          payload.requiere_pago ?? null,
+          payload.limite_usuarios ?? null,
+          payload.limite_sucursales ?? null,
+          payload.limite_almacenes ?? null,
+          payload.limite_productos ?? null,
+          payload.permite_offline ?? null,
+          payload.permite_ia_reportes ?? null,
+          payload.permite_ml_analytics ?? null,
+          payload.activo ?? null,
+          id,
+        ],
+      );
+      await this.refreshPlanCache();
+      return res.rows[0] ?? null;
+    } catch (err: any) {
+      this.logger.warn(`Error actualizando plan #${id} en BD SaaS: ${err.message}`);
+      return null;
+    }
+  }
+
+  async deletePlan(id: number): Promise<{ handled: boolean; archived: boolean; activeSubs: number }> {
+    const pool = this.getPool();
+    if (!pool) return { handled: false, archived: false, activeSubs: 0 };
+    try {
+      const checkSubs = await pool.query<{ count: string }>(
+        "SELECT COUNT(*) AS count FROM suscripcion WHERE plan_id = $1 AND estado = 'ACTIVO'",
+        [id],
+      );
+      const activeSubs = parseInt(checkSubs.rows[0]?.count || '0', 10);
+      if (activeSubs > 0) {
+        await pool.query(
+          'UPDATE planes_suscripcion SET activo = FALSE, fecha_modificacion = NOW() WHERE id = $1',
+          [id],
+        );
+        await this.refreshPlanCache();
+        return { handled: true, archived: true, activeSubs };
+      }
+      await pool.query('DELETE FROM planes_suscripcion WHERE id = $1', [id]);
+      await this.refreshPlanCache();
+      return { handled: true, archived: false, activeSubs: 0 };
+    } catch (err: any) {
+      this.logger.warn(`Error eliminando plan #${id} en BD SaaS: ${err.message}`);
+      return { handled: false, archived: false, activeSubs: 0 };
     }
   }
 
@@ -231,6 +503,7 @@ export class SaasDbService implements OnModuleDestroy {
       }
 
       await client.query('COMMIT');
+      void this.refreshPlanCache();
       return true;
     } catch (err: any) {
       await client.query('ROLLBACK').catch(() => {});
@@ -353,6 +626,7 @@ export class SaasDbService implements OnModuleDestroy {
       );
 
       await client.query('COMMIT');
+      void this.refreshPlanCache();
       return true;
     } catch (err: any) {
       await client.query('ROLLBACK').catch(() => {});
@@ -442,12 +716,18 @@ export class SaasDbService implements OnModuleDestroy {
             e.nombre_comercial,
             td.nombre_database,
             hb.nombre_archivo,
+            hb.ruta_storage,
+            hb.container_blob,
             hb.tamano_bytes,
             hb.estado,
             hb.fecha_creacion,
             hb.tipo_backup,
             hb.solicitado_por,
-            hb.checksum_sha256
+            hb.checksum_sha256,
+            hb.job_id,
+            hb.total_tablas,
+            hb.total_registros,
+            hb.descripcion
           FROM historial_backups hb
           JOIN empresa e ON e.id = hb.empresa_id
           JOIN tenant_database td ON td.id = hb.tenant_database_id
@@ -467,10 +747,16 @@ export class SaasDbService implements OnModuleDestroy {
     tenantKey: string;
     nombreArchivo: string;
     rutaStorage: string;
+    containerBlob?: string;
     tamanoBytes: number;
     tipoBackup: string;
     solicitadoPor: string;
     checksumSha256: string;
+    jobId?: string;
+    estado?: string;
+    totalTablas?: number;
+    totalRegistros?: number;
+    descripcion?: string;
   }): Promise<number | null> {
     const pool = this.getPool();
     if (!pool) return null;
@@ -491,9 +777,10 @@ export class SaasDbService implements OnModuleDestroy {
       const ins = await pool.query<{ id: number }>(
         `
           INSERT INTO historial_backups (
-            empresa_id, tenant_database_id, nombre_archivo, ruta_storage,
-            tamano_bytes, estado, fecha_creacion, tipo_backup, solicitado_por, checksum_sha256
-          ) VALUES ($1,$2,$3,$4,$5,'DISPONIBLE',NOW(),$6,$7,$8)
+            empresa_id, tenant_database_id, nombre_archivo, ruta_storage, container_blob,
+            tamano_bytes, estado, fecha_creacion, tipo_backup, solicitado_por,
+            checksum_sha256, job_id, total_tablas, total_registros, descripcion
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW(),$8,$9,$10,$11,$12,$13,$14)
           RETURNING id
         `,
         [
@@ -501,10 +788,16 @@ export class SaasDbService implements OnModuleDestroy {
           tenant_database_id,
           payload.nombreArchivo,
           payload.rutaStorage,
+          payload.containerBlob ?? null,
           payload.tamanoBytes,
+          payload.estado || 'DISPONIBLE',
           payload.tipoBackup,
           payload.solicitadoPor,
           payload.checksumSha256,
+          payload.jobId ?? null,
+          payload.totalTablas ?? null,
+          payload.totalRegistros ?? null,
+          payload.descripcion ?? null,
         ],
       );
       return ins.rows[0]?.id ?? null;
@@ -707,6 +1000,47 @@ export class SaasDbService implements OnModuleDestroy {
     } catch (err: any) {
       this.logger.warn(`Error guardando device_token en BD SaaS: ${err.message}`);
       return false;
+    }
+  }
+
+  async findMasterUserByEmail(email: string): Promise<{
+    id: number;
+    nombre: string;
+    apellido: string;
+    email: string;
+    passwordHash: string;
+    rolGlobal: string;
+    activo: boolean;
+  } | null> {
+    const pool = this.getPool();
+    if (!pool) return null;
+    try {
+      const res = await pool.query<{
+        id: number;
+        nombre: string;
+        apellido: string;
+        email: string;
+        password: string;
+        rol_global: string | null;
+        activo: boolean | null;
+      }>(
+        'SELECT id, nombre, apellido, email, password, rol_global, activo FROM usuario_master WHERE LOWER(email) = LOWER($1) LIMIT 1',
+        [email.trim().toLowerCase()],
+      );
+      if (res.rows.length === 0) return null;
+      const row = res.rows[0]!;
+      return {
+        id: row.id,
+        nombre: row.nombre,
+        apellido: row.apellido,
+        email: row.email,
+        passwordHash: row.password,
+        rolGlobal: row.rol_global || 'SUPER_ADMIN',
+        activo: row.activo !== false,
+      };
+    } catch (err: any) {
+      this.logger.warn(`Error consultando usuario_master en BD SaaS: ${err.message}`);
+      return null;
     }
   }
 

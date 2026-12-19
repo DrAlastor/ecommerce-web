@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { ReportsAiService } from './reports-ai.service.js';
 import { QbeNlpService } from '../CU32-gestionar-reportes-qbe/qbe-nlp.service.js';
 
-describe('CU33 - ReportsAiService (IA con Gemini y Fallback)', () => {
+describe('CU33 - ReportsAiService (IA con Groq / Gemini y Fallback)', () => {
   let service: ReportsAiService;
   let configService: ConfigService;
   let nlpService: QbeNlpService;
@@ -11,7 +11,20 @@ describe('CU33 - ReportsAiService (IA con Gemini y Fallback)', () => {
   beforeEach(() => {
     configService = new ConfigService();
     nlpService = new QbeNlpService();
-    service = new ReportsAiService(configService, nlpService);
+    const mockQbe = {
+      executeQuery: vi.fn().mockResolvedValue({
+        entityName: 'Inventario por Sucursal',
+        totalCount: 0,
+        columns: [],
+        rows: [],
+        summary: {},
+      }),
+    };
+    service = new ReportsAiService(configService, nlpService, mockQbe as any, {} as any);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('debe generar un análisis de reporte estructurado correctamente', async () => {
@@ -51,6 +64,55 @@ describe('CU33 - ReportsAiService (IA con Gemini y Fallback)', () => {
     expect(res).toBeDefined();
     expect(res.reply).toBeTruthy();
     expect(['gemini-3.5-flash', 'local-heuristic']).toContain(res.engine);
+  });
+
+  it('debe pedir aclaración cuando la consulta de mejores productos es ambigua', async () => {
+    const res = await service.processChat({
+      message: 'Muéstrame los mejores productos',
+    });
+
+    expect(res.needsClarification).toBe(true);
+    expect(res.clarificationQuestion).toMatch(/ingresos/i);
+    expect(res.clarificationQuestion).toMatch(/unidades/i);
+    expect(res.engine).toBe('validation-clarification');
+  });
+
+  it('debe usar Groq como proveedor primario y limpiar bloques <think>', async () => {
+    const groqConfig = new ConfigService({
+      GROQ_API_KEY: 'test-groq-key',
+      GROQ_MODEL: 'qwen/qwen3.8-27b',
+    });
+    const groqService = new ReportsAiService(groqConfig, nlpService, {} as any, {} as any);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content:
+                '<think>razonamiento interno</think>{"executiveSummary":"Resumen real","keyInsights":["Insight 1"],"alerts":[],"recommendations":["Rec 1"]}',
+            },
+          },
+        ],
+      }),
+    } as Response);
+
+    const analysis = await groqService.generateReportAnalysis({
+      entity: 'venta',
+      totalRows: 2,
+      rows: [
+        { id_venta: 1, total: 100 },
+        { id_venta: 2, total: 200 },
+      ],
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://api.groq.com/openai/v1/chat/completions',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(analysis.executiveSummary).toBe('Resumen real');
+    expect(analysis.engine).toBe('groq:qwen/qwen3.8-27b');
   });
 });
 

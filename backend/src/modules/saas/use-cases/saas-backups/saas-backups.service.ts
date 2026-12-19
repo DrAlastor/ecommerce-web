@@ -151,8 +151,8 @@ export class SaasBackupsService {
           checksum_sha256: r.checksum_sha256 || '',
           fecha_creacion: new Date(r.fecha_creacion).toISOString(),
           solicitado_por: r.solicitado_por || 'Super Administrador',
-          total_tablas: 4,
-          total_registros: 0,
+          total_tablas: r.total_tablas ?? 4,
+          total_registros: r.total_registros ?? 0,
         };
       });
     }
@@ -229,6 +229,7 @@ export class SaasBackupsService {
       total_registros: usuarios.length + productos.length + ventas.length + sucursales.length,
     };
 
+    const totalRegistros = usuarios.length + productos.length + ventas.length + sucursales.length;
     const dbId = await this.saasDb.insertBackup({
       tenantKey: key,
       nombreArchivo: fileName,
@@ -237,6 +238,9 @@ export class SaasBackupsService {
       tipoBackup: 'BAJO_DEMANDA',
       solicitadoPor,
       checksumSha256: checksum,
+      jobId: newBackup.id,
+      totalTablas: 4,
+      totalRegistros,
     });
     if (dbId !== null) {
       newBackup.id = String(dbId);

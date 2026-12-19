@@ -287,6 +287,29 @@ export class ReportsDashboardService {
     };
   }
 
+  /**
+   * Filtro homologado para excluir ventas no concretadas (canceladas, anuladas, rechazadas o pendientes)
+   * de los KPIs y reportes analíticos.
+   */
+  private readonly excludedSaleStates = [
+    'cancelada',
+    'Cancelada',
+    'CANCELADA',
+    'anulada',
+    'Anulada',
+    'ANULADA',
+    'rechazada',
+    'Rechazada',
+    'RECHAZADA',
+    'pendiente',
+    'Pendiente',
+    'PENDIENTE',
+  ];
+
+  private get validSaleStateFilter() {
+    return { estado: { notIn: this.excludedSaleStates } };
+  }
+
   // =========================================================================
   // 1. DASHBOARD GENERAL (CU27)
   // =========================================================================
@@ -329,6 +352,7 @@ export class ReportsDashboardService {
           where: {
             ...dateFilter,
             ...branchFilter,
+            ...this.validSaleStateFilter,
           },
           include: {
             detalle_venta: {
@@ -1073,7 +1097,7 @@ export class ReportsDashboardService {
     const branchFilter = this.buildVentaBranchFilter(auth.branchIds, auth.isGlobal);
 
     const ventas = await this.prisma.venta.findMany({
-      where: { ...dateFilter, ...branchFilter },
+      where: { ...dateFilter, ...branchFilter, ...this.validSaleStateFilter },
       include: { pago: true },
       orderBy: { fecha_venta: 'desc' },
     });
@@ -1106,17 +1130,20 @@ export class ReportsDashboardService {
       where: gte || lte ? { fecha_hora: { gte, lte } } : {},
     });
 
-    // Margen preliminar operativo (Ventas Netas - Abastecimiento)
+    // Flujo operativo preliminar (Ventas Netas - Abastecimiento del período).
+    // Nota: no representa margen bruto contable mientras detalle_venta no guarde costo histórico unitario.
     const margenEstimado = ventasNetas - totalComprasProveedores;
+    const tasaDevolucion = ventas.length > 0 ? Number(((devolucionesCount / ventas.length) * 100).toFixed(2)) : 0;
 
     const indicators: ReportIndicator[] = [
-      { label: 'Ventas Brutas', value: ventasBrutas, suffix: 'Bs.', description: 'Suma de subtotales facturados' },
+      { label: 'Ventas Brutas', value: ventasBrutas, suffix: 'Bs.', description: 'Suma de subtotales de ventas válidas (excluye canceladas/anuladas/pendientes)' },
       { label: 'Descuentos Totales', value: descuentos, suffix: 'Bs.', description: 'Descuentos y promociones aplicados' },
-      { label: 'Ventas Netas', value: ventasNetas, suffix: 'Bs.', description: 'Ingresos netos por ventas (Brutas - Descuentos)' },
-      { label: 'Transacciones', value: ventas.length, description: 'Cantidad total de operaciones comerciales' },
+      { label: 'Ventas Netas', value: ventasNetas, suffix: 'Bs.', description: 'Ingresos netos por ventas válidas (Brutas - Descuentos)' },
+      { label: 'Transacciones', value: ventas.length, description: 'Cantidad total de ventas concretadas' },
       { label: 'Devoluciones Registradas', value: devolucionesCount, description: 'Incidentes de devolución en el período' },
+      { label: 'Tasa de Devolución', value: tasaDevolucion, suffix: '%', description: 'Devoluciones sobre total de ventas concretadas del período' },
       { label: 'Compras a Proveedores', value: totalComprasProveedores, suffix: 'Bs.', description: 'Costo total de abastecimiento registrado' },
-      { label: 'Margen Estimado', value: margenEstimado, suffix: 'Bs.', description: 'Ventas netas menos abastecimiento en período' },
+      { label: 'Margen Estimado', value: margenEstimado, suffix: 'Bs.', description: 'Flujo operativo (Ventas netas menos compras del período); no equivale a margen bruto contable sin costo histórico por venta' },
     ];
 
     const columns: ReportColumn[] = [
@@ -1272,7 +1299,7 @@ export class ReportsDashboardService {
     const branchFilter = this.buildVentaBranchFilter(auth.branchIds, auth.isGlobal);
 
     const ventas = await this.prisma.venta.findMany({
-      where: { ...dateFilter, ...branchFilter },
+      where: { ...dateFilter, ...branchFilter, ...this.validSaleStateFilter },
       include: {
         detalle_venta: {
           include: {
@@ -1379,7 +1406,7 @@ export class ReportsDashboardService {
     const branchFilter = this.buildVentaBranchFilter(auth.branchIds, auth.isGlobal);
 
     const ventas = await this.prisma.venta.findMany({
-      where: { ...dateFilter, ...branchFilter },
+      where: { ...dateFilter, ...branchFilter, ...this.validSaleStateFilter },
       include: {
         detalle_venta: true,
         empleado: { include: { empleado_sucursal: { include: { sucursal: { include: { ciudad: true } } } } } },
@@ -1499,7 +1526,7 @@ export class ReportsDashboardService {
     const branchFilter = this.buildVentaBranchFilter(auth.branchIds, auth.isGlobal);
 
     const ventas = await this.prisma.venta.findMany({
-      where: { ...dateFilter, ...branchFilter },
+      where: { ...dateFilter, ...branchFilter, ...this.validSaleStateFilter },
       include: { pago: true },
     });
 

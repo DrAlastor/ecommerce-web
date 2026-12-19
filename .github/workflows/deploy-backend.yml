@@ -30,7 +30,7 @@ jobs:
       - name: Create deployment package
         run: |
           cd backend
-          zip -r ../backend.zip dist package.json package-lock.json prisma "Base de Datos" data node_modules
+          zip -r ../backend.zip dist package.json package-lock.json prisma "Base de Datos" node_modules
 
       - name: Deploy to Azure App Service
         uses: azure/webapps-deploy@v3

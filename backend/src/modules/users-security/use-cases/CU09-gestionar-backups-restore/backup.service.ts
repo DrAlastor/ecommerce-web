@@ -1,8 +1,9 @@
-import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, NotFoundException, Optional, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { BitacoraService } from '../../shared/services/bitacora.service.js';
 import { CreateBackupDto, RestoreBackupDto } from './dto/backup.dto.js';
 import { AppearanceStorageService } from '../CU08-personalizar-apariencia/appearance-storage.service.js';
+import { SaasDbService } from '../../../saas/services/saas-db.service.js';
 import { getTenantId } from '../../../../common/tenant/tenant-context.js';
 import type { ContainerClient } from '@azure/storage-blob';
 import * as fs from 'fs';
@@ -83,15 +84,13 @@ export class BackupService {
     private readonly prisma: PrismaService,
     private readonly bitacoraService: BitacoraService,
     private readonly appearanceStorage: AppearanceStorageService,
+    @Optional() @Inject(forwardRef(() => SaasDbService)) private readonly saasDb?: SaasDbService,
   ) {
     if (!fs.existsSync(this.dataDir)) {
       fs.mkdirSync(this.dataDir, { recursive: true });
     }
     if (!fs.existsSync(this.backupsDir)) {
       fs.mkdirSync(this.backupsDir, { recursive: true });
-    }
-    if (!fs.existsSync(this.manifestFile)) {
-      fs.writeFileSync(this.manifestFile, JSON.stringify([], null, 2), 'utf-8');
     }
   }
 
@@ -170,7 +169,28 @@ export class BackupService {
   async listBackups(userId: number, ip: string) {
     await this.bitacoraService.logAction('Consulta de Historial de Backups', 'backups', userId, ip);
 
-    const manifest = this.readManifest();
+    const tenantKey = getTenantId();
+    const dbBackups = this.saasDb ? await this.saasDb.listBackups(tenantKey) : null;
+    const manifest: BackupMetadata[] = dbBackups !== null
+      ? dbBackups.map((r) => {
+          const bytes = Number(r.tamano_bytes || 0);
+          return {
+            id: r.job_id || String(r.id),
+            nombre_archivo: r.nombre_archivo,
+            ruta_storage: r.ruta_storage || `https://${process.env.AZURE_STORAGE_ACCOUNT || 'fashionstorestorages'}.blob.core.windows.net/backups/${r.nombre_archivo}`,
+            tamano_bytes: bytes,
+            tamano_formateado: this.formatBytes(bytes),
+            tipo_backup: r.tipo_backup || 'MANUAL',
+            estado: r.estado === 'DISPONIBLE' ? 'COMPLETADO' : r.estado,
+            checksum_sha256: r.checksum_sha256 || '',
+            fecha_creacion: new Date(r.fecha_creacion).toISOString(),
+            total_tablas: r.total_tablas ?? 44,
+            total_registros: r.total_registros ?? 0,
+            descripcion: r.descripcion ?? undefined,
+            almacenamiento: r.container_blob ? 'Microsoft Azure Blob Storage' : 'PostgreSQL SaaS',
+          };
+        })
+      : this.readManifest();
     const container = await this.getAzureContainerClient();
 
     // Sincronizar catálogo con Azure Blob Storage
@@ -259,13 +279,45 @@ export class BackupService {
     const tenantKey = getTenantId();
     const tenantAppearance = await this.appearanceStorage.get(tenantKey);
     const appearanceConfig = tenantAppearance ? { [tenantKey]: tenantAppearance } : {};
-    let companyConfig = null;
-    const companyPath = path.resolve(this.dataDir, 'tenants_company.json');
-
-    if (fs.existsSync(companyPath)) {
-      try {
-        companyConfig = JSON.parse(fs.readFileSync(companyPath, 'utf-8'));
-      } catch {}
+    let companyConfig: Record<string, any> | null = null;
+    if (this.saasDb) {
+      const companies = await this.saasDb.listCompanies();
+      const row = companies?.find((c) => c.codigo_empresa.toLowerCase() === tenantKey.toLowerCase());
+      if (row) {
+        companyConfig = {
+          [tenantKey]: {
+            codigo_empresa: row.codigo_empresa,
+            razon_social: row.razon_social,
+            nombre_comercial: row.nombre_comercial,
+            nit: row.nit,
+            direccion: row.direccion,
+            telefono: row.telefono,
+            email: row.email,
+            ciudad_nombre: row.ciudad_nombre,
+            pais: row.pais,
+            moneda_principal: row.moneda_principal,
+            moneda_secundaria: row.moneda_secundaria,
+            logo_url: row.logo_url,
+            qr_cuenta_banco: row.qr_cuenta_banco,
+            qr_numero_cuenta: row.qr_numero_cuenta,
+            qr_titular: row.qr_titular,
+            qr_documento_titular: row.qr_documento_titular,
+            qr_imagen_url: row.qr_imagen_url,
+            qr_tipo_cobro: row.qr_tipo_cobro,
+          },
+        };
+      }
+    }
+    if (!companyConfig) {
+      const companyPath = path.resolve(this.dataDir, 'tenants_company.json');
+      if (fs.existsSync(companyPath)) {
+        try {
+          const allCompanies = JSON.parse(fs.readFileSync(companyPath, 'utf-8'));
+          if (allCompanies[tenantKey]) {
+            companyConfig = { [tenantKey]: allCompanies[tenantKey] };
+          }
+        } catch {}
+      }
     }
 
     // 3. Serializar y calcular checksum SHA-256
@@ -337,9 +389,29 @@ export class BackupService {
       almacenamiento: 'Microsoft Azure Blob Storage',
     };
 
-    const manifest = this.readManifest();
-    manifest.unshift(newMetadata);
-    this.writeManifest(manifest);
+    const dbBackupId = this.saasDb
+      ? await this.saasDb.insertBackup({
+          tenantKey,
+          nombreArchivo: filename,
+          rutaStorage: storageUrl,
+          containerBlob: 'backups',
+          tamanoBytes: payloadBuffer.length,
+          tipoBackup: dto.tipo || 'MANUAL',
+          solicitadoPor: `Usuario #${userId}`,
+          checksumSha256: checksum,
+          jobId: backupId,
+          estado: 'COMPLETADO',
+          totalTablas: Object.keys(exportedTables).length,
+          totalRegistros: totalRecords,
+          descripcion: dto.descripcion,
+        })
+      : null;
+
+    if (dbBackupId === null) {
+      const manifest = this.readManifest();
+      manifest.unshift(newMetadata);
+      this.writeManifest(manifest);
+    }
 
     // 7. Registrar en Bitácora inmutable
     await this.bitacoraService.logAction(
@@ -361,11 +433,22 @@ export class BackupService {
    * Obtiene el contenido de un backup por ID para descarga en la PC del usuario.
    */
   async downloadBackup(backupId: string, userId: number, ip: string) {
-    const manifest = this.readManifest();
+    const tenantKey = getTenantId();
     let filename = backupId.endsWith('.json') ? backupId : `${backupId}.json`;
-    const found = manifest.find((m) => m.id === backupId || m.nombre_archivo === filename);
-    if (found) {
-      filename = found.nombre_archivo;
+    const dbBackups = this.saasDb ? await this.saasDb.listBackups(tenantKey) : null;
+    if (dbBackups !== null) {
+      const dbFound = dbBackups.find(
+        (b) => b.job_id === backupId || String(b.id) === backupId || b.nombre_archivo === filename,
+      );
+      if (dbFound) {
+        filename = dbFound.nombre_archivo;
+      }
+    } else {
+      const manifest = this.readManifest();
+      const found = manifest.find((m) => m.id === backupId || m.nombre_archivo === filename);
+      if (found) {
+        filename = found.nombre_archivo;
+      }
     }
 
     let buffer: Buffer | null = null;
@@ -383,10 +466,11 @@ export class BackupService {
       }
     }
 
-    // Si no está en Azure o falló, buscar en disco local
+    // Si no está en Azure o falló, buscar en disco local (sin path traversal)
     if (!buffer) {
-      const localPath = path.resolve(this.backupsDir, filename);
-      if (fs.existsSync(localPath)) {
+      const safeName = path.basename(filename);
+      const localPath = path.resolve(this.backupsDir, safeName);
+      if (localPath.startsWith(this.backupsDir + path.sep) && fs.existsSync(localPath)) {
         buffer = fs.readFileSync(localPath);
       }
     }
@@ -537,17 +621,31 @@ export class BackupService {
         await this.appearanceStorage.put(tenantId, appearance[tenantId]);
       }
       if (company && typeof company === 'object' && company[tenantId]) {
-        const companyPath = path.resolve(this.dataDir, 'tenants_company.json');
-        let currentCompanies: Record<string, any> = {};
-        if (fs.existsSync(companyPath)) {
-          try {
-            currentCompanies = JSON.parse(fs.readFileSync(companyPath, 'utf-8'));
-          } catch {
-            currentCompanies = {};
+        const tenantCompany = company[tenantId];
+        const savedToDb = this.saasDb
+          ? await this.saasDb.upsertCompanyConfig(tenantId, {
+              logo_url: tenantCompany.logo_url ?? null,
+              qr_cuenta_banco: tenantCompany.qr_cuenta_banco ?? null,
+              qr_numero_cuenta: tenantCompany.qr_numero_cuenta ?? null,
+              qr_titular: tenantCompany.qr_titular ?? null,
+              qr_documento_titular: tenantCompany.qr_documento_titular ?? null,
+              qr_imagen_url: tenantCompany.qr_imagen_url ?? null,
+              qr_tipo_cobro: tenantCompany.qr_tipo_cobro ?? null,
+            })
+          : false;
+        if (!savedToDb) {
+          const companyPath = path.resolve(this.dataDir, 'tenants_company.json');
+          let currentCompanies: Record<string, any> = {};
+          if (fs.existsSync(companyPath)) {
+            try {
+              currentCompanies = JSON.parse(fs.readFileSync(companyPath, 'utf-8'));
+            } catch {
+              currentCompanies = {};
+            }
           }
+          currentCompanies[tenantId] = tenantCompany;
+          fs.writeFileSync(companyPath, JSON.stringify(currentCompanies, null, 2), 'utf-8');
         }
-        currentCompanies[tenantId] = company[tenantId];
-        fs.writeFileSync(companyPath, JSON.stringify(currentCompanies, null, 2), 'utf-8');
       }
     }
 

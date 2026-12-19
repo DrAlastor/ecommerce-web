@@ -79,29 +79,26 @@ Documento avanzado (183 págs., 11 nov 2026) que cubre la plataforma SaaS, aisla
 
 ## Parte D — Lo que falta para tener BD y Backend al 100%
 
-*(Revisión técnica verificada sobre `backend/src` en `livison`)*
+*(Actualizado tras aplicar Fase 1 sobre `livison`)*
 
-1. **Eliminar lecturas residuales de `backend/data/*.json` (alta prioridad):**
-   - `plan-access.ts`: hoy lee `saas_plans.json`, `tenants_company.json` y `tenants_saas_meta.json`. Conviene leer desde `SaaS.planes_suscripcion` + `SaaS.suscripcion` (con caché en memoria de TTL corto).
-   - `saas-dashboard.service.ts`: sigue leyendo `tenants_company.json` y `tenants_saas_meta.json` (conectarlo a `SaasDbService.listCompanies()`).
-   - `saas-monitoring.service.ts`: `updateTenantQuota()` ya persiste en `SaaS.empresa_config`, pero `getOverview()` aún lee el JSON local de cuotas como origen principal.
-   - `company.service.ts`: `getCompanyInfo()` y `listAllCompanies()` aún leen de `tenants_company.json` (conectar lectura a `SaasDbService.listCompanies()`).
-   - `appearance.service.ts`: limpiar referencia residual al JSON ahora que `APPEARANCE_STORAGE=postgres` está activo.
-   - `notifications.service.ts`: persiste tokens FCM en `device-tokens.json` (efímero en App Service). Mover a una tabla PostgreSQL (`device_token`).
-   - `backup.service.ts`: `backups_manifest.json` aún se guarda en disco. Mover metadata de backups de tenant a PostgreSQL o Azure Blob index.
-   - Una vez hechos estos puntos, **quitar `data/` del `backend.zip` en `.github/workflows/deploy-backend.yml`**.
-2. **Limpiar los últimos `$queryRawUnsafe` / `$executeRawUnsafe`:**
-   - `saas-monitoring.service.ts:380`: `SELECT 1 as ping` → cambiar a `$queryRaw`.
-   - `reports-ai.service.ts:765`: pasar a `$queryRaw` (o `Prisma.sql`).
-   - `offline.controller.ts` (`LOCK TABLE` / `SAVEPOINT`): se podrán eliminar cuando las tablas core usen `@default(autoincrement())`.
-   - `backup.service.ts` (`SET session_replication_role = 'replica'`): eliminar cuando el restore inserte en orden topológico estricto incluyendo auto-referencias (`categoria`).
-3. **Reemplazar los últimos 6 `console.*` en backend por `Logger`:**
-   - `reservations.service.ts:614`, `digital-purchase.service.ts:80,179`, `presential-sale.service.ts:736`, `saas-checkout.controller.ts:157,174`.
+1. **Dependencias de `backend/data/*.json` (COMPLETADO en runtime):**
+   - [x] `plan-access.ts`: usa caché en memoria alimentado desde `SaaS.planes_suscripcion` + `SaaS.suscripcion` (refresco en `onModuleInit`, cada 60 s y tras CRUD de planes/tenants); falla cerrado sin lanzar `ENOENT` si no existen JSON locales.
+   - [x] `saas-plans.service.ts`: conectado al `Pool` singleton de `SaasDbService` (sin `new Client` por petición ni escritura a `saas_plans.json` cuando la BD está activa).
+   - [x] `saas-dashboard.service.ts`, `saas-monitoring.service.ts`, `company.service.ts`, `appearance-storage.service.ts`, `notifications.service.ts`: conectados a PostgreSQL `SaaS`.
+   - [x] `backup.service.ts` y `saas-backups.service.ts`: manifiesto unificado en `SaaS.historial_backups` (columnas aditivas `total_tablas`, `total_registros`, `descripcion` + `job_id`/`container_blob`), con protección anti *path traversal* en descarga local.
+   - [x] `.github/workflows/deploy-backend.yml`: se eliminó `data` del paquete `backend.zip`.
+2. **Deuda SQL residual (opcional / requiere migración global):**
+   - [x] `saas-monitoring.service.ts` y `reports-ai.service.ts`: migrados a `$queryRaw` / `Prisma.sql`.
+   - [ ] `offline.controller.ts` (`LOCK TABLE` / `SAVEPOINT` estáticos sin entrada de usuario): se podrán eliminar cuando las tablas core usen `@default(autoincrement())`.
+   - [ ] `backup.service.ts` (`SET session_replication_role = 'replica'`): eliminar cuando el restore inserte en orden topológico estricto incluyendo auto-referencias (`categoria`).
+3. **Logging en backend:**
+   - [x] Reemplazados todos los `console.*` en `backend/src/` (fuera de specs/generados) por `Logger` de NestJS.
 4. **Decisión de esquema pendiente:**
    - Definir si `venta.codigo_qr_svg` (solo en `dressly_db`, sin uso en código) se elimina.
    - Mantener/borrar la regla temporal de firewall `Dev_Livi_20261218` (`192.223.106.88`) cuando ya no se necesite acceso directo desde esta PC.
-5. **Seguridad y resiliencia pendientes para después:**
-   - Revisar y refactorizar lógica de **ML** (`predictions`, `rfm-clusters`, `scenarios`) y política `permite_ml_analytics`.
+5. **Pendientes de fases siguientes:**
+   - Revisar y refactorizar lógica de **ML** (`predictions`, `rfm-clusters`, `scenarios`) y confirmar política oficial `permite_ml_analytics` (en Azure DB hoy: desde `CORPORATIVO`; en `saas_plans.json` local: `true` en todos).
    - Cargar `GEMINI_API_KEY` (y definir `HF_TOKEN` / `STEREUM_*`) cuando Livi los entregue.
+   - [x] Eliminado el respaldo local con hashes por defecto en `saas-auth.service.ts`; autentica exclusivamente contra `SaaS.usuario_master` vía `SaasDbService` (*fail-closed*).
    - Webhooks de Stripe (pospuesto).
    - `SEC-12` (cookies `HttpOnly` en lugar de `localStorage` cuando se refactorice frontend).

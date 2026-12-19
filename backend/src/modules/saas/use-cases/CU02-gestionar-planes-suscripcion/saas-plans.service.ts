@@ -1,11 +1,9 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
-import pkg from 'pg';
-const { Client } = pkg;
 import { CreateSaasPlanDto, UpdateSaasPlanDto } from './saas-plans.dto.js';
 import { BitacoraService } from '../../../users-security/shared/services/bitacora.service.js';
+import { SaasDbService, type SaasPlanDbRow } from '../../services/saas-db.service.js';
 
 export interface SaasPlanItem {
   id: number;
@@ -150,31 +148,33 @@ export class SaasPlansService {
   ];
 
   constructor(
-    private readonly configService: ConfigService,
+    private readonly saasDb: SaasDbService,
     private readonly bitacoraService: BitacoraService,
-  ) {
-    this.ensureStorage();
-  }
+  ) {}
 
-  private ensureStorage(): void {
-    try {
-      if (!fs.existsSync(this.dataDir)) {
-        fs.mkdirSync(this.dataDir, { recursive: true });
-      }
-      if (!fs.existsSync(this.plansFile)) {
-        fs.writeFileSync(this.plansFile, JSON.stringify(this.defaultPlans, null, 2), 'utf8');
-      }
-    } catch (e: any) {
-      this.logger.warn(`Error inicializando planes storage: ${e.message}`);
-    }
-  }
-
-  private getSaasClient(): any {
-    const rawUrl = this.configService.get<string>('DATABASE_URL') || process.env.DATABASE_URL;
-    if (!rawUrl) return null;
-    const urlObj = new URL(rawUrl);
-    const saasDbUrl = `${urlObj.protocol}//${urlObj.username}:${encodeURIComponent(urlObj.password)}@${urlObj.host}/SaaS?sslmode=require`;
-    return new Client({ connectionString: saasDbUrl });
+  private mapDbRow(r: SaasPlanDbRow): SaasPlanItem {
+    return {
+      id: r.id,
+      codigo: r.codigo,
+      nombre: r.nombre,
+      tipo_plan: r.tipo_plan,
+      descripcion: r.descripcion,
+      precio_mensual: Number(r.precio_mensual),
+      precio_anual: Number(r.precio_anual),
+      moneda: r.moneda,
+      duracion_prueba_dias: r.duracion_prueba_dias,
+      requiere_pago: r.requiere_pago,
+      limite_usuarios: r.limite_usuarios,
+      limite_sucursales: r.limite_sucursales,
+      limite_almacenes: r.limite_almacenes,
+      limite_productos: r.limite_productos,
+      permite_offline: r.permite_offline,
+      permite_ia_reportes: r.permite_ia_reportes,
+      permite_ml_analytics: r.permite_ml_analytics,
+      fecha_creacion: r.fecha_creacion ? new Date(r.fecha_creacion).toISOString() : new Date().toISOString(),
+      fecha_modificacion: r.fecha_modificacion ? new Date(r.fecha_modificacion).toISOString() : new Date().toISOString(),
+      activo: r.activo !== false,
+    };
   }
 
   private loadLocalPlans(): SaasPlanItem[] {
@@ -190,6 +190,9 @@ export class SaasPlansService {
 
   private saveLocalPlans(plans: SaasPlanItem[]): void {
     try {
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
+      }
       fs.writeFileSync(this.plansFile, JSON.stringify(plans, null, 2), 'utf8');
     } catch (e: any) {
       this.logger.warn(`Error guardando archivo local de planes: ${e.message}`);
@@ -197,49 +200,12 @@ export class SaasPlansService {
   }
 
   /**
-   * CU02 - Listar todos los planes de suscripción
+   * CU02 - Listar todos los planes de suscripción (PostgreSQL SaaS como fuente primaria)
    */
   async findAll(): Promise<SaasPlanItem[]> {
-    const client = this.getSaasClient();
-    if (client) {
-      try {
-        await client.connect();
-        const res = await client.query(
-          'SELECT * FROM planes_suscripcion ORDER BY id ASC',
-        );
-        if (res.rows && res.rows.length > 0) {
-          const mapped: SaasPlanItem[] = res.rows.map((r: any) => ({
-            id: r.id,
-            codigo: r.codigo,
-            nombre: r.nombre,
-            tipo_plan: r.tipo_plan,
-            descripcion: r.descripcion,
-            precio_mensual: Number(r.precio_mensual),
-            precio_anual: Number(r.precio_anual),
-            moneda: r.moneda,
-            duracion_prueba_dias: r.duracion_prueba_dias,
-            requiere_pago: r.requiere_pago,
-            limite_usuarios: r.limite_usuarios,
-            limite_sucursales: r.limite_sucursales,
-            limite_almacenes: r.limite_almacenes,
-            limite_productos: r.limite_productos,
-            permite_offline: r.permite_offline,
-            permite_ia_reportes: r.permite_ia_reportes,
-            permite_ml_analytics: r.permite_ml_analytics,
-            fecha_creacion: r.fecha_creacion ? new Date(r.fecha_creacion).toISOString() : new Date().toISOString(),
-            fecha_modificacion: r.fecha_modificacion ? new Date(r.fecha_modificacion).toISOString() : new Date().toISOString(),
-            activo: r.activo !== false,
-          }));
-          this.saveLocalPlans(mapped);
-          return mapped;
-        }
-      } catch (err: any) {
-        this.logger.warn(`Error consultando PostgreSQL SaaS: ${err.message}. Usando local.`);
-      } finally {
-        try {
-          await client.end();
-        } catch { }
-      }
+    const dbRows = await this.saasDb.listPlans();
+    if (dbRows && dbRows.length > 0) {
+      return dbRows.map((r) => this.mapDbRow(r));
     }
     return this.loadLocalPlans();
   }
@@ -267,76 +233,26 @@ export class SaasPlansService {
       throw new BadRequestException(`El código de plan "${normalizedCode}" ya se encuentra registrado.`);
     }
 
-    const client = this.getSaasClient();
-    let createdItem: SaasPlanItem | null = null;
-
-    if (client) {
-      try {
-        await client.connect();
-        const insertQuery = `
-          INSERT INTO planes_suscripcion (
-            codigo, nombre, tipo_plan, descripcion, precio_mensual, precio_anual,
-            moneda, duracion_prueba_dias, requiere_pago, limite_usuarios,
-            limite_sucursales, limite_almacenes, limite_productos, permite_offline,
-            permite_ia_reportes, permite_ml_analytics, fecha_creacion, fecha_modificacion, activo
-          ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW(), $17
-          ) RETURNING *;
-        `;
-        const values = [
-          normalizedCode,
-          dto.nombre,
-          dto.tipo_plan || 'PERSONALIZADO',
-          dto.descripcion,
-          dto.precio_mensual,
-          dto.precio_anual,
-          dto.moneda || 'USD',
-          dto.duracion_prueba_dias || 0,
-          dto.requiere_pago !== false,
-          dto.limite_usuarios || 10,
-          dto.limite_sucursales || 1,
-          dto.limite_almacenes || 1,
-          dto.limite_productos || 1000,
-          dto.permite_offline !== false,
-          dto.permite_ia_reportes || false,
-          dto.permite_ml_analytics || false,
-          dto.activo !== false,
-        ];
-
-        const res = await client.query(insertQuery, values);
-        if (res.rows && res.rows.length > 0) {
-          const r = res.rows[0];
-          createdItem = {
-            id: r.id,
-            codigo: r.codigo,
-            nombre: r.nombre,
-            tipo_plan: r.tipo_plan,
-            descripcion: r.descripcion,
-            precio_mensual: Number(r.precio_mensual),
-            precio_anual: Number(r.precio_anual),
-            moneda: r.moneda,
-            duracion_prueba_dias: r.duracion_prueba_dias,
-            requiere_pago: r.requiere_pago,
-            limite_usuarios: r.limite_usuarios,
-            limite_sucursales: r.limite_sucursales,
-            limite_almacenes: r.limite_almacenes,
-            limite_productos: r.limite_productos,
-            permite_offline: r.permite_offline,
-            permite_ia_reportes: r.permite_ia_reportes,
-            permite_ml_analytics: r.permite_ml_analytics,
-            fecha_creacion: new Date(r.fecha_creacion).toISOString(),
-            fecha_modificacion: new Date(r.fecha_modificacion).toISOString(),
-            activo: r.activo,
-          };
-        }
-      } catch (err: any) {
-        this.logger.warn(`Error insertando en PostgreSQL: ${err.message}. Guardando localmente.`);
-      } finally {
-        try {
-          await client.end();
-        } catch { }
-      }
-    }
+    const dbCreated = await this.saasDb.createPlan({
+      codigo: normalizedCode,
+      nombre: dto.nombre,
+      tipo_plan: dto.tipo_plan || 'PERSONALIZADO',
+      descripcion: dto.descripcion,
+      precio_mensual: dto.precio_mensual,
+      precio_anual: dto.precio_anual,
+      moneda: dto.moneda || 'USD',
+      duracion_prueba_dias: dto.duracion_prueba_dias || 0,
+      requiere_pago: dto.requiere_pago !== false,
+      limite_usuarios: dto.limite_usuarios || 10,
+      limite_sucursales: dto.limite_sucursales || 1,
+      limite_almacenes: dto.limite_almacenes || 1,
+      limite_productos: dto.limite_productos || 1000,
+      permite_offline: dto.permite_offline !== false,
+      permite_ia_reportes: dto.permite_ia_reportes || false,
+      permite_ml_analytics: dto.permite_ml_analytics || false,
+      activo: dto.activo !== false,
+    });
+    let createdItem: SaasPlanItem | null = dbCreated ? this.mapDbRow(dbCreated) : null;
 
     if (!createdItem) {
       const nextId = Math.max(...plans.map((p) => p.id), 0) + 1;
@@ -387,88 +303,25 @@ export class SaasPlansService {
       throw new NotFoundException(`Plan #${id} no encontrado`);
     }
 
-    const client = this.getSaasClient();
-    let updatedItem: SaasPlanItem | null = null;
-
-    if (client) {
-      try {
-        await client.connect();
-        const updateQuery = `
-          UPDATE planes_suscripcion SET
-            nombre = COALESCE($1, nombre),
-            tipo_plan = COALESCE($2, tipo_plan),
-            descripcion = COALESCE($3, descripcion),
-            precio_mensual = COALESCE($4, precio_mensual),
-            precio_anual = COALESCE($5, precio_anual),
-            moneda = COALESCE($6, moneda),
-            duracion_prueba_dias = COALESCE($7, duracion_prueba_dias),
-            requiere_pago = COALESCE($8, requiere_pago),
-            limite_usuarios = COALESCE($9, limite_usuarios),
-            limite_sucursales = COALESCE($10, limite_sucursales),
-            limite_almacenes = COALESCE($11, limite_almacenes),
-            limite_productos = COALESCE($12, limite_productos),
-            permite_offline = COALESCE($13, permite_offline),
-            permite_ia_reportes = COALESCE($14, permite_ia_reportes),
-            permite_ml_analytics = COALESCE($15, permite_ml_analytics),
-            activo = COALESCE($16, activo),
-            fecha_modificacion = NOW()
-          WHERE id = $17
-          RETURNING *;
-        `;
-        const values = [
-          dto.nombre ?? null,
-          dto.tipo_plan ?? null,
-          dto.descripcion ?? null,
-          dto.precio_mensual ?? null,
-          dto.precio_anual ?? null,
-          dto.moneda ?? null,
-          dto.duracion_prueba_dias ?? null,
-          dto.requiere_pago ?? null,
-          dto.limite_usuarios ?? null,
-          dto.limite_sucursales ?? null,
-          dto.limite_almacenes ?? null,
-          dto.limite_productos ?? null,
-          dto.permite_offline ?? null,
-          dto.permite_ia_reportes ?? null,
-          dto.permite_ml_analytics ?? null,
-          dto.activo ?? null,
-          id,
-        ];
-
-        const res = await client.query(updateQuery, values);
-        if (res.rows && res.rows.length > 0) {
-          const r = res.rows[0];
-          updatedItem = {
-            id: r.id,
-            codigo: r.codigo,
-            nombre: r.nombre,
-            tipo_plan: r.tipo_plan,
-            descripcion: r.descripcion,
-            precio_mensual: Number(r.precio_mensual),
-            precio_anual: Number(r.precio_anual),
-            moneda: r.moneda,
-            duracion_prueba_dias: r.duracion_prueba_dias,
-            requiere_pago: r.requiere_pago,
-            limite_usuarios: r.limite_usuarios,
-            limite_sucursales: r.limite_sucursales,
-            limite_almacenes: r.limite_almacenes,
-            limite_productos: r.limite_productos,
-            permite_offline: r.permite_offline,
-            permite_ia_reportes: r.permite_ia_reportes,
-            permite_ml_analytics: r.permite_ml_analytics,
-            fecha_creacion: new Date(r.fecha_creacion).toISOString(),
-            fecha_modificacion: new Date(r.fecha_modificacion).toISOString(),
-            activo: r.activo,
-          };
-        }
-      } catch (err: any) {
-        this.logger.warn(`Error actualizando plan en PostgreSQL: ${err.message}`);
-      } finally {
-        try {
-          await client.end();
-        } catch { }
-      }
-    }
+    const dbUpdated = await this.saasDb.updatePlan(id, {
+      nombre: dto.nombre ?? null,
+      tipo_plan: dto.tipo_plan ?? null,
+      descripcion: dto.descripcion ?? null,
+      precio_mensual: dto.precio_mensual ?? null,
+      precio_anual: dto.precio_anual ?? null,
+      moneda: dto.moneda ?? null,
+      duracion_prueba_dias: dto.duracion_prueba_dias ?? null,
+      requiere_pago: dto.requiere_pago ?? null,
+      limite_usuarios: dto.limite_usuarios ?? null,
+      limite_sucursales: dto.limite_sucursales ?? null,
+      limite_almacenes: dto.limite_almacenes ?? null,
+      limite_productos: dto.limite_productos ?? null,
+      permite_offline: dto.permite_offline ?? null,
+      permite_ia_reportes: dto.permite_ia_reportes ?? null,
+      permite_ml_analytics: dto.permite_ml_analytics ?? null,
+      activo: dto.activo ?? null,
+    });
+    let updatedItem: SaasPlanItem | null = dbUpdated ? this.mapDbRow(dbUpdated) : null;
 
     if (!updatedItem) {
       const existing = plans[index];
@@ -502,44 +355,24 @@ export class SaasPlansService {
       throw new NotFoundException(`Plan #${id} no encontrado`);
     }
 
-    const client = this.getSaasClient();
-    if (client) {
-      try {
-        await client.connect();
-        // Verificar si existen suscripciones activas vinculadas
-        const checkSubs = await client.query(
-          "SELECT COUNT(*) as count FROM suscripcion WHERE plan_id = $1 AND estado = 'ACTIVO'",
-          [id],
-        );
-        const activeSubs = parseInt(checkSubs.rows[0]?.count || '0', 10);
-        if (activeSubs > 0) {
-          // Desactivar en lugar de borrar físicamente para mantener integridad referencial
-          await client.query('UPDATE planes_suscripcion SET activo = FALSE, fecha_modificacion = NOW() WHERE id = $1', [id]);
-          await this.bitacoraService.logAction(
-            'Desactivación de Plan de Suscripción (CU02)',
-            `Plan #${id} (${plan.nombre}) archivado/desactivado por tener ${activeSubs} inquilinos activos vinculados.`,
-            user?.id || 1,
-            ip || '127.0.0.1',
-          );
-          return {
-            success: true,
-            message: `El plan tiene ${activeSubs} empresa(s) con suscripción activa. Ha sido archivado/desactivado para nuevas contrataciones sin afectar a los inquilinos actuales.`,
-          };
-        }
-
-        // Si no tiene inquilinos activos, eliminar registro
-        await client.query('DELETE FROM planes_suscripcion WHERE id = $1', [id]);
-      } catch (err: any) {
-        this.logger.warn(`Error eliminando plan en PostgreSQL: ${err.message}`);
-      } finally {
-        try {
-          await client.end();
-        } catch { }
-      }
+    const deleteRes = await this.saasDb.deletePlan(id);
+    if (deleteRes.handled && deleteRes.archived) {
+      await this.bitacoraService.logAction(
+        'Desactivación de Plan de Suscripción (CU02)',
+        `Plan #${id} (${plan.nombre}) archivado/desactivado por tener ${deleteRes.activeSubs} inquilinos activos vinculados.`,
+        user?.id || 1,
+        ip || '127.0.0.1',
+      );
+      return {
+        success: true,
+        message: `El plan tiene ${deleteRes.activeSubs} empresa(s) con suscripción activa. Ha sido archivado/desactivado para nuevas contrataciones sin afectar a los inquilinos actuales.`,
+      };
     }
 
-    const updatedList = plans.filter((p) => p.id !== id);
-    this.saveLocalPlans(updatedList);
+    if (!deleteRes.handled) {
+      const updatedList = plans.filter((p) => p.id !== id);
+      this.saveLocalPlans(updatedList);
+    }
 
     await this.bitacoraService.logAction(
       'Eliminación de Plan de Suscripción (CU02)',
