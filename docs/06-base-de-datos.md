@@ -106,7 +106,7 @@ El sistema combina **tres mecanismos de persistencia**:
 4. **Tabla `offline-*` fuera de `schema.prisma`**: reduce seguridad de tipos y dificulta la introspección/evolución del esquema.
 5. **Backups JSON y dumps trackeados en Git**: `backend/data/backups/*.json` y `backend/backups/access-functions-*.json` están versionados en el repositorio.
 6. **Estado real verificado en Azure PostgreSQL (`fashionstore-postgres`):**
-   - La base **`SaaS`** existe con sus 15 tablas y ahora contiene los **5 tenants sincronizados** (`dressly`, `urbanly`, `aura-sport`, `auronhouse`, `madkat`).
-   - Las **5 bases de tenant** tienen **48 tablas** tras aplicar `offline-schema.sql` en `auronhouse_db` y `madkat_db`.
-   - `venta` no tiene `id_sucursal` en ninguna BD (`reports-ai.service.ts` ya fue corregido para resolver vía `empleado_sucursal`). Solo `dressly_db` posee la columna extra `venta.codigo_qr_svg`.
-   - `saas_tenant_appearance` aún no existe en ninguna BD.
+   - La base **`SaaS`** cuenta con sus 15 tablas originales + **`empresa_config`** (`logo_url`, `qr_*`, `max_quota_mb`, `max_connections`) y los **5 tenants sincronizados** (`dressly`, `urbanly`, `aura-sport`, `auronhouse`, `madkat`).
+   - Las **5 bases de tenant** tienen **48 tablas** tras aplicar `offline-schema.sql` en `auronhouse_db` y `madkat_db`. Los 4 modelos `offline_*` ya están sincronizados en `backend/prisma/schema.prisma`.
+   - `venta` no tiene `id_sucursal` en ninguna BD (`reports-ai.service.ts` ya fue corregido para resolver vía `empleado_sucursal`). `venta.codigo_qr_svg` solo existe en `dressly_db` y no se referencia en código.
+   - `saas_tenant_appearance` creada y poblada en `dressly_db` (4 registros), con `APPEARANCE_STORAGE=postgres` activo en `dressly-api`.

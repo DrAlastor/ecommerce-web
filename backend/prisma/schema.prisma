@@ -497,6 +497,8 @@ model sucursal {
   empleado_sucursal     empleado_sucursal[]
   inventario_sucursal   inventario_sucursal[]
   movimiento_inventario movimiento_inventario[]
+  offline_cash_session  offline_cash_session[]
+  offline_preparation   offline_preparation[]
   orden_compra          orden_compra[]
   reserva               reserva[]
   ciudad                ciudad                  @relation(fields: [id_ciudad], references: [id_ciudad], onUpdate: Restrict, map: "fk_sucursal_1")
@@ -537,11 +539,16 @@ model usuario {
   password_hash      String               @db.VarChar(255)
   estado             String               @default("activo") @db.VarChar(50)
   id_rol             Int
-  bitacora           bitacora[]
-  cliente            cliente?
-  empleado           empleado?
-  token_recuperacion token_recuperacion[]
-  rol                rol                  @relation(fields: [id_rol], references: [id_rol], onUpdate: Restrict, map: "fk_usuario_18")
+  bitacora                              bitacora[]
+  cliente                               cliente?
+  empleado                              empleado?
+  offline_cash_session_closed_by        offline_cash_session[] @relation("offline_cash_session_closed_byTousuario")
+  offline_cash_session_user             offline_cash_session[] @relation("offline_cash_session_user_idTousuario")
+  offline_operation                     offline_operation[]
+  offline_preparation                   offline_preparation[]
+  offline_resolution                    offline_resolution[]
+  token_recuperacion                    token_recuperacion[]
+  rol                                   rol                    @relation(fields: [id_rol], references: [id_rol], onUpdate: Restrict, map: "fk_usuario_18")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -562,4 +569,68 @@ model venta {
   pago           pago[]
   cliente        cliente?        @relation(fields: [id_cliente], references: [id_cliente], onDelete: Restrict, onUpdate: Restrict, map: "fk_venta_31")
   empleado       empleado?       @relation(fields: [id_empleado], references: [id_empleado], onDelete: Restrict, onUpdate: Restrict, map: "fk_venta_32")
+}
+
+/// Tablas de operación offline POS (definidas en backend/prisma/offline-schema.sql).
+model offline_cash_session {
+  id                  String                @id @db.Uuid
+  user_id             Int
+  branch_id           Int
+  terminal            String                @db.VarChar(100)
+  initial_minor       Int
+  opened_at           DateTime              @default(now()) @db.Timestamptz(6)
+  closed_at           DateTime?             @db.Timestamptz(6)
+  counted_minor       Int?
+  expected_minor      BigInt?
+  difference_minor    BigInt?
+  closing_manifest    Json?
+  closed_by           Int?
+  closing_note        String?
+  sucursal            sucursal              @relation(fields: [branch_id], references: [id_sucursal], onDelete: NoAction, onUpdate: NoAction)
+  usuario_closed_by   usuario?              @relation("offline_cash_session_closed_byTousuario", fields: [closed_by], references: [id_usuario], onDelete: NoAction, onUpdate: NoAction)
+  usuario_user        usuario               @relation("offline_cash_session_user_idTousuario", fields: [user_id], references: [id_usuario], onDelete: NoAction, onUpdate: NoAction)
+  offline_preparation offline_preparation[]
+}
+
+model offline_preparation {
+  id                   String                @id @db.Uuid
+  user_id              Int
+  branch_id            Int
+  terminal             String                @db.VarChar(100)
+  created_at           DateTime              @default(now()) @db.Timestamptz(6)
+  expires_at           DateTime              @db.Timestamptz(6)
+  catalog              Json
+  session_id           String?               @db.Uuid
+  offline_operation    offline_operation[]
+  sucursal             sucursal              @relation(fields: [branch_id], references: [id_sucursal], onDelete: NoAction, onUpdate: NoAction)
+  offline_cash_session offline_cash_session? @relation(fields: [session_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario              usuario               @relation(fields: [user_id], references: [id_usuario], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model offline_operation {
+  id                  String               @id @db.Uuid
+  preparation_id      String               @db.Uuid
+  user_id             Int
+  payload_hash        String               @db.VarChar(64)
+  payload             Json
+  response            Json
+  created_at          DateTime             @default(now()) @db.Timestamptz(6)
+  offline_preparation offline_preparation  @relation(fields: [preparation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario             usuario              @relation(fields: [user_id], references: [id_usuario], onDelete: NoAction, onUpdate: NoAction)
+  offline_resolution  offline_resolution[]
+
+  @@index([user_id, created_at], map: "offline_operation_user")
+}
+
+model offline_resolution {
+  id                String            @id @db.Uuid
+  operation_id      String            @db.Uuid
+  user_id           Int
+  action            String            @db.VarChar(30)
+  note              String
+  before_response   Json
+  after_response    Json
+  created_at        DateTime          @default(now()) @db.Timestamptz(6)
+  offline_operation offline_operation @relation(fields: [operation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario           usuario           @relation(fields: [user_id], references: [id_usuario], onDelete: NoAction, onUpdate: NoAction)
 }

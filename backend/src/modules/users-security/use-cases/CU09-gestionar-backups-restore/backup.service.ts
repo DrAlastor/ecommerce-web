@@ -468,6 +468,18 @@ export class BackupService {
       }
     }
 
+    // Verificar integridad SHA-256 si el respaldo declara checksum en metadata
+    const expectedChecksum = backupData.metadata?.checksum_sha256;
+    if (typeof expectedChecksum === 'string' && expectedChecksum.length === 64) {
+      const actualChecksum = crypto
+        .createHash('sha256')
+        .update(JSON.stringify(tables))
+        .digest('hex');
+      if (actualChecksum !== expectedChecksum) {
+        throw new BadRequestException('La verificación de integridad SHA-256 del respaldo falló.');
+      }
+    }
+
     const reverseModels = [...ORDERED_MODELS].reverse();
     let totalRestoredRecords = 0;
 

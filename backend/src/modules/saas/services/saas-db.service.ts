@@ -26,6 +26,15 @@ export interface SaasCompanyRow {
   precio_mensual: string | number | null;
   ciclo_facturacion: string | null;
   suscripcion_estado: string | null;
+  logo_url: string | null;
+  qr_cuenta_banco: string | null;
+  qr_numero_cuenta: string | null;
+  qr_titular: string | null;
+  qr_documento_titular: string | null;
+  qr_imagen_url: string | null;
+  qr_tipo_cobro: string | null;
+  max_quota_mb: number | null;
+  max_connections: number | null;
 }
 
 export interface SaasBackupDbRow {
@@ -107,11 +116,21 @@ export class SaasDbService implements OnModuleDestroy {
           pl.nombre AS plan_nombre,
           pl.precio_mensual,
           s.ciclo_facturacion,
-          s.estado AS suscripcion_estado
+          s.estado AS suscripcion_estado,
+          ec.logo_url,
+          ec.qr_cuenta_banco,
+          ec.qr_numero_cuenta,
+          ec.qr_titular,
+          ec.qr_documento_titular,
+          ec.qr_imagen_url,
+          ec.qr_tipo_cobro,
+          ec.max_quota_mb,
+          ec.max_connections
         FROM empresa e
         JOIN pais pa ON pa.id = e.pais_id
         JOIN moneda mp ON mp.id = e.moneda_principal_id
         LEFT JOIN moneda ms ON ms.id = e.moneda_secundaria_id
+        LEFT JOIN empresa_config ec ON ec.empresa_id = e.id
         LEFT JOIN LATERAL (
           SELECT nombre_database
           FROM tenant_database
@@ -341,6 +360,70 @@ export class SaasDbService implements OnModuleDestroy {
       return false;
     } finally {
       client.release();
+    }
+  }
+
+  async upsertCompanyConfig(
+    tenantKey: string,
+    cfg: {
+      logo_url?: string | null;
+      qr_cuenta_banco?: string | null;
+      qr_numero_cuenta?: string | null;
+      qr_titular?: string | null;
+      qr_documento_titular?: string | null;
+      qr_imagen_url?: string | null;
+      qr_tipo_cobro?: string | null;
+      max_quota_mb?: number | null;
+      max_connections?: number | null;
+    },
+  ): Promise<boolean> {
+    const pool = this.getPool();
+    if (!pool) return false;
+    try {
+      const empRes = await pool.query<{ id: number }>(
+        'SELECT id FROM empresa WHERE LOWER(codigo_empresa) = LOWER($1) LIMIT 1',
+        [tenantKey],
+      );
+      if (empRes.rows.length === 0) return false;
+      const empId = empRes.rows[0]!.id;
+      await pool.query(
+        `
+          INSERT INTO empresa_config (
+            empresa_id, logo_url, qr_cuenta_banco, qr_numero_cuenta, qr_titular,
+            qr_documento_titular, qr_imagen_url, qr_tipo_cobro, max_quota_mb, max_connections, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8,
+            COALESCE($9, 2048), COALESCE($10, 30), NOW()
+          )
+          ON CONFLICT (empresa_id) DO UPDATE SET
+            logo_url = COALESCE($2, empresa_config.logo_url),
+            qr_cuenta_banco = COALESCE($3, empresa_config.qr_cuenta_banco),
+            qr_numero_cuenta = COALESCE($4, empresa_config.qr_numero_cuenta),
+            qr_titular = COALESCE($5, empresa_config.qr_titular),
+            qr_documento_titular = COALESCE($6, empresa_config.qr_documento_titular),
+            qr_imagen_url = COALESCE($7, empresa_config.qr_imagen_url),
+            qr_tipo_cobro = COALESCE($8, empresa_config.qr_tipo_cobro),
+            max_quota_mb = COALESCE($9, empresa_config.max_quota_mb),
+            max_connections = COALESCE($10, empresa_config.max_connections),
+            updated_at = NOW()
+        `,
+        [
+          empId,
+          cfg.logo_url ?? null,
+          cfg.qr_cuenta_banco ?? null,
+          cfg.qr_numero_cuenta ?? null,
+          cfg.qr_titular ?? null,
+          cfg.qr_documento_titular ?? null,
+          cfg.qr_imagen_url ?? null,
+          cfg.qr_tipo_cobro ?? null,
+          cfg.max_quota_mb ?? null,
+          cfg.max_connections ?? null,
+        ],
+      );
+      return true;
+    } catch (err: any) {
+      this.logger.warn(`Error guardando empresa_config [${tenantKey}] en BD SaaS: ${err.message}`);
+      return false;
     }
   }
 

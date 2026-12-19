@@ -5,7 +5,7 @@
  */
 
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { json, urlencoded } from 'express';
 import { AppModule } from './app.module.js';
 import {
@@ -86,7 +86,7 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port, '0.0.0.0');
-  console.log(`Dressly Store API running on http://localhost:${port}`);
+  Logger.log(`Dressly Store API running on http://localhost:${port}`, 'Bootstrap');
 }
 
 bootstrap();

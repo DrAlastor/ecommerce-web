@@ -408,6 +408,15 @@ export class CompanyService {
       direccion: updated.direccion,
       estado: updated.estado,
     });
+    await this.saasDb?.upsertCompanyConfig(key, {
+      logo_url: updated.logo_url ?? null,
+      qr_cuenta_banco: updated.qr_cuenta_banco ?? null,
+      qr_numero_cuenta: updated.qr_numero_cuenta ?? null,
+      qr_titular: updated.qr_titular ?? null,
+      qr_documento_titular: updated.qr_documento_titular ?? null,
+      qr_imagen_url: updated.qr_imagen_url ?? null,
+      qr_tipo_cobro: updated.qr_tipo_cobro ?? null,
+    });
 
     // Si es un inquilino nuevo y está permitido aprovisionar, crear automáticamente su base de datos física
     if (isNewTenant && allowProvision) {

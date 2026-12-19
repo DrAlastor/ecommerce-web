@@ -109,6 +109,18 @@ describe('Critical security fixes (SEC-01, SEC-02, SEC-04)', () => {
       (service as any).restoreDatabase({ tables: { ciudad: 'invalid' } }, 'test.json', 1, '127.0.0.1'),
     ).rejects.toThrow(/Formato de registros inválido/i);
 
+    await expect(
+      (service as any).restoreDatabase(
+        {
+          metadata: { checksum_sha256: '0'.repeat(64) },
+          tables: { ciudad: [] },
+        },
+        'tampered.json',
+        1,
+        '127.0.0.1',
+      ),
+    ).rejects.toThrow(/SHA-256/i);
+
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

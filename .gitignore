@@ -46,3 +46,6 @@ test_*.js
 /backend/backups/
 /backend/data/backups/
 /backend/data/backups_multi_tenant/
+
+# Super Admin master credentials JSON (managed in PostgreSQL SaaS.usuario_master)
+/backend/data/saas_master_users.json

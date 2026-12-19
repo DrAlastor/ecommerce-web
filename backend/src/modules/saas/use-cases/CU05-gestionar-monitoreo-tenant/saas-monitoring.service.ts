@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { ConfigService } from '@nestjs/config';
 import { BitacoraService } from '../../../users-security/shared/services/bitacora.service.js';
+import { SaasDbService } from '../../services/saas-db.service.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -42,6 +43,7 @@ export class SaasMonitoringService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly bitacoraService: BitacoraService,
+    private readonly saasDb: SaasDbService,
   ) {
     this.ensureQuotasFile();
   }
@@ -128,31 +130,31 @@ export class SaasMonitoringService {
     try {
       const client = this.prisma.getClientForTenant(tenantKey);
 
-      // 1. Ejecutar ping y medir latencia exacta de red/query
+      // 1. Ejecutar ping y medir latencia exacta de red/query (tagged templates seguros)
       const pingStart = Date.now();
-      await client.$queryRawUnsafe('SELECT 1 as ping');
+      await client.$queryRaw`SELECT 1 AS ping`;
       latencyMs = Math.max(1, Date.now() - pingStart);
 
       // 2. Consultar tamaño físico real en disco de PostgreSQL
-      const sizeRes = await client.$queryRawUnsafe<any[]>(
-        'SELECT pg_database_size(current_database())::bigint as size_bytes',
-      );
+      const sizeRes = await client.$queryRaw<Array<{ size_bytes: bigint | string }>>`
+        SELECT pg_database_size(current_database())::bigint AS size_bytes
+      `;
       if (sizeRes && sizeRes[0]?.size_bytes) {
         sizeBytes = Number(sizeRes[0].size_bytes);
       }
 
       // 3. Consultar conexiones activas en pg_stat_activity
-      const connRes = await client.$queryRawUnsafe<any[]>(
-        'SELECT count(*)::int as active_conns FROM pg_stat_activity WHERE datname = current_database()',
-      );
+      const connRes = await client.$queryRaw<Array<{ active_conns: number }>>`
+        SELECT count(*)::int AS active_conns FROM pg_stat_activity WHERE datname = current_database()
+      `;
       if (connRes && connRes[0]?.active_conns) {
         activeConnections = Number(connRes[0].active_conns);
       }
 
       // 4. Conteo de tablas
-      const tablesRes = await client.$queryRawUnsafe<any[]>(
-        "SELECT count(*)::int as tbl_count FROM information_schema.tables WHERE table_schema = 'public'",
-      );
+      const tablesRes = await client.$queryRaw<Array<{ tbl_count: number }>>`
+        SELECT count(*)::int AS tbl_count FROM information_schema.tables WHERE table_schema = 'public'
+      `;
       if (tablesRes && tablesRes[0]?.tbl_count) {
         tablesCount = Number(tablesRes[0].tbl_count);
       }
@@ -521,6 +523,19 @@ export class SaasMonitoringService {
       maxConnections: dto.maxConnections,
     };
     this.saveQuotas(quotas);
+
+    await this.saasDb.upsertCompanyConfig(key, {
+      max_quota_mb: dto.quotaStorageMb,
+      max_connections: dto.maxConnections,
+    });
+    await this.saasDb.logAudit({
+      tenantKey: key,
+      actor: `superadmin:${userId}`,
+      tipoOperacion: 'Ajuste de Cuota de Tenant',
+      modulo: 'saas-monitoring',
+      detalle: `Cuota: ${dto.quotaStorageMb} MB, Conexiones: ${dto.maxConnections}`,
+      ip,
+    });
 
     if (ip) {
       await this.bitacoraService.logAction(
