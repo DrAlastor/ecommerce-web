@@ -412,35 +412,78 @@ export interface ExecutiveVerdict {
   keyDecisions: string[];
 }
 
+export type MlRunStatus = 'READY' | 'INSUFFICIENT_DATA' | 'NOT_TRAINED';
+export type MlModelType = 'DEMAND_MLP' | 'CUSTOMER_AE' | 'ANOMALY_AE';
+
+export interface MlBaselineRow {
+  model: string;
+  mae: number;
+  rmse: number;
+  mape: number;
+  r2: number;
+}
+
 export interface DemandPredictionResult {
-  executiveVerdict: ExecutiveVerdict;
-  historicalWeeks: {
+  runId?: string | null;
+  modelType?: MlModelType;
+  status?: MlRunStatus;
+  engine?: string;
+  reason?: string | null;
+  minRequired?: number | null;
+  dataFrom?: string | null;
+  dataTo?: string | null;
+  sampleCount?: number;
+  trainedAt?: string | null;
+  executiveVerdict?: ExecutiveVerdict;
+  historicalWeeks?: {
     weekLabel: string;
     actualUnits: number;
     actualRevenue: number;
   }[];
-  forecastWeeks: {
+  forecastWeeks?: {
     weekLabel: string;
     predictedUnits: number;
     confidenceLower: number;
     confidenceUpper: number;
     predictedRevenue: number;
   }[];
-  modelMetrics: {
+  validationSeries?: {
+    weekLabel: string;
+    actual: number;
+    predicted: number;
+    movingAvg: number;
+  }[];
+  learningCurve?: {
+    epoch: number;
+    trainLoss: number;
+    valLoss: number;
+  }[];
+  modelMetrics?: {
     modelType: string;
+    architecture?: number[];
+    parameterCount?: number;
     epochsTrained: number;
     mseLoss: number;
+    bestValLoss?: number;
+    mae?: number;
     rmse: number;
+    mape?: number;
     r2Score: number;
     trainingSamples: number;
+    validationSamples?: number;
+    totalWeeks?: number;
+    winnerModel?: string;
+    baselineComparison?: MlBaselineRow[];
+    seed?: number;
   };
-  replenishmentAlerts: {
+  replenishmentAlerts?: {
     id_producto: number;
     productoNombre: string;
     sku: string;
     sucursalNombre: string;
     stockActual: number;
     stockMinimo: number;
+    unidadesVendidasPeriodo?: number;
     demandaDiariaEstimada: number;
     diasCobertura: number;
     urgencia: 'CRITICO' | 'RECOMENDADO' | 'OPTIMO' | 'SOBRESTOCK';
@@ -449,13 +492,26 @@ export interface DemandPredictionResult {
 }
 
 export interface RfmClusterResult {
-  executiveVerdict: ExecutiveVerdict;
-  summary: {
+  runId?: string | null;
+  modelType?: MlModelType;
+  status?: MlRunStatus;
+  engine?: string;
+  reason?: string | null;
+  minRequired?: number | null;
+  sampleCount?: number;
+  trainedAt?: string | null;
+  metrics?: Record<string, any>;
+  executiveVerdict?: ExecutiveVerdict;
+  summary?: {
     totalClientsAnalyzed: number;
+    nonBuyersCount?: number;
     silhouetteScore: number;
     inertia: number;
+    reconstructionMse?: number;
+    clustersUsed?: number;
   };
-  clusters: {
+  learningCurve?: { epoch: number; loss: number }[];
+  clusters?: {
     clusterId: number;
     label: string;
     description: string;
@@ -469,7 +525,7 @@ export interface RfmClusterResult {
     };
     strategicAction: string;
   }[];
-  clientSegments: {
+  clientSegments?: {
     id_cliente: number;
     nombreCompleto: string;
     email: string;
@@ -477,11 +533,17 @@ export interface RfmClusterResult {
     recencyDays: number;
     frequencyCount: number;
     monetaryTotal: number;
+    avgTicket?: number;
+    distinctCategories?: number;
+    digitalRatio?: number;
     clusterId: number;
     clusterLabel: string;
+    clusterColor?: string;
     puntosFidelidad: number;
+    latentX?: number;
+    latentY?: number;
   }[];
-  churnRiskClients: {
+  churnRiskClients?: {
     id_cliente: number;
     nombreCompleto: string;
     email: string;
@@ -491,6 +553,57 @@ export interface RfmClusterResult {
     comprasTotales: number;
     accionRecomendada: string;
   }[];
+}
+
+export interface AnomalyDetectionResult {
+  runId?: string | null;
+  modelType?: MlModelType;
+  status?: MlRunStatus;
+  engine?: string;
+  reason?: string | null;
+  minRequired?: number | null;
+  dataFrom?: string | null;
+  dataTo?: string | null;
+  sampleCount?: number;
+  trainedAt?: string | null;
+  metrics?: Record<string, any>;
+  executiveVerdict?: ExecutiveVerdict;
+  summary?: {
+    totalSalesAnalyzed: number;
+    anomaliesDetected: number;
+    threshold: number;
+    thresholdPercentile: number;
+    reconstructionMse: number;
+  };
+  learningCurve?: { epoch: number; loss: number }[];
+  distribution?: {
+    id_venta: number;
+    codigo: string;
+    fecha: string;
+    total: number;
+    score: number;
+    isAnomaly: boolean;
+  }[];
+  anomalies?: {
+    id_venta: number;
+    codigoFactura: string;
+    fechaVenta: string;
+    tipoVenta: string;
+    clienteNombre: string;
+    total: number;
+    descuento: number;
+    unidades: number;
+    anomalyScore: number;
+    threshold: number;
+    severity: 'ALTA' | 'MEDIA';
+    reasons: string[];
+  }[];
+}
+
+export interface MlTrainResponse {
+  tenant: string;
+  trainedAt: string;
+  runs: Record<string, { status: MlRunStatus; reason?: string | null; sampleCount: number }>;
 }
 
 export interface MonteCarloScenarioResult {

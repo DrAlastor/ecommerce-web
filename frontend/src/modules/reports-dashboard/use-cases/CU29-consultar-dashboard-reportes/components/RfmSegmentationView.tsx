@@ -1,67 +1,65 @@
 /**
  * @file RfmSegmentationView.tsx
- * @caso-de-uso CU29 — Consultar Dashboard (Business Intelligence & Machine Learning)
- * @subsistema Inteligencia de Negocios y Reportes
- * @capa Presentacion (React)
- * @descripcion Vista de Toma de Decisiones basada en Modelo No Supervisado: K-Means
- * Clustering (k=4) sobre espacio vectorial RFM (Recencia, Frecuencia, Valor Monetario).
- * Agrupa clientes automaticamente en clusters homogeneos, detecta cuentas de alto valor
- * con riesgo inminente de desercion (Churn) y prescribe campanas comerciales dirigidas.
- * Diseno ejecutivo optimizado para decision rapida y libre de saturacion visual.
+ * @caso-de-uso CU29 — Consultar Dashboard (No Supervisado: Autoencoder PyTorch + K-Means++)
+ * @descripcion Visualiza el espacio latente 2D real aprendido por el Autoencoder (8->6->2->6->8),
+ * curva de pérdida MSE, métricas reales Silhouette/Inercia, segmentos dinámicos y clientes en riesgo.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Target,
   AlertCircle,
-  PhoneCall,
-  Mail,
   Copy,
   CheckCircle2,
   RefreshCw,
-  Award,
-  Zap,
-  UserX,
-  ScatterChart,
+  Network,
+  Users,
+  Activity,
 } from 'lucide-react';
 import { reportsService } from '../services/reports.service';
 import type { RfmClusterResult } from '../types/reports.types';
 import { ExecutiveVerdictCard } from './ExecutiveVerdictCard';
+import { MlEmptyState } from './MlEmptyState';
 
-export const RfmSegmentationView: React.FC = () => {
+interface RfmSegmentationViewProps {
+  refreshKey?: number;
+  onTrain?: () => void;
+  training?: boolean;
+}
+
+export const RfmSegmentationView: React.FC<RfmSegmentationViewProps> = ({
+  refreshKey = 0,
+  onTrain,
+  training,
+}) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [data, setData] = useState<RfmClusterResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedClusterId, setSelectedClusterId] = useState<number | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
-  const [showScatterPlot, setShowScatterPlot] = useState<boolean>(false);
-  const [hoveredClient, setHoveredClient] = useState<any | null>(null);
+  const [hoveredId, setHoveredId] = useState<number | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       const res = await reportsService.getRfmClusters();
       setData(res);
     } catch (err: any) {
-      setError(err?.message || 'Error al ejecutar clustering K-Means de clientes.');
+      setError(err?.response?.data?.message || err?.message || 'Error al cargar la segmentación.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [refreshKey, loadData]);
 
   if (loading && !data) {
     return (
-      <div style={{ padding: '3.5rem 2rem', textAlign: 'center', backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF' }}>
-        <RefreshCw size={28} className="spin" style={{ color: '#8B5E34', marginBottom: '0.75rem', animation: 'spin 1s linear infinite' }} />
-        <h4 style={{ margin: '0 0 0.4rem', color: '#1C1510', fontSize: '1rem', fontWeight: 600 }}>Ejecutando Agrupamiento K-Means no Supervisado...</h4>
-        <p style={{ margin: 0, color: '#736B63', fontSize: '0.84rem' }}>
-          Construyendo vectores RFM, normalizando con Min-Max y convergiendo centroides mediante distancia euclidiana.
-        </p>
+      <div style={{ padding: '3rem 2rem', textAlign: 'center', backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF' }}>
+        <RefreshCw size={26} style={{ color: '#047857', marginBottom: '0.65rem', animation: 'spin 1s linear infinite' }} />
+        <p style={{ margin: 0, color: '#5A524A', fontSize: '0.88rem' }}>Cargando embeddings 2D del Autoencoder...</p>
       </div>
     );
   }
@@ -69,22 +67,43 @@ export const RfmSegmentationView: React.FC = () => {
   if (error || !data) {
     return (
       <div style={{ padding: '2rem', textAlign: 'center', backgroundColor: '#FEF2F2', borderRadius: '12px', border: '1px solid #FCA5A5', color: '#991B1B' }}>
-        <AlertCircle size={24} style={{ marginBottom: '0.5rem' }} />
-        <p style={{ margin: '0 0 1rem', fontSize: '0.9rem', fontWeight: 500 }}>{error || 'No se pudo segmentar la base de clientes.'}</p>
+        <AlertCircle size={22} style={{ marginBottom: '0.5rem' }} />
+        <p style={{ margin: '0 0 0.9rem', fontSize: '0.88rem' }}>{error || 'No se pudo consultar el modelo.'}</p>
         <button
+          type="button"
           onClick={loadData}
-          style={{ padding: '0.4rem 1rem', backgroundColor: '#991B1B', color: '#FFFFFF', border: 'none', borderRadius: '6px', fontSize: '0.82rem', cursor: 'pointer' }}
+          style={{ padding: '0.4rem 1rem', backgroundColor: '#991B1B', color: '#FFFFFF', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.82rem' }}
         >
-          Reintentar Clustering
+          Reintentar
         </button>
       </div>
     );
   }
 
-  const { executiveVerdict, summary, clusters, clientSegments, churnRiskClients } = data;
+  if (data.status === 'NOT_TRAINED' || data.status === 'INSUFFICIENT_DATA') {
+    return (
+      <MlEmptyState
+        status={data.status}
+        title={
+          data.status === 'INSUFFICIENT_DATA'
+            ? 'Compradores reales insuficientes para Autoencoder + K-Means'
+            : 'Autoencoder de Segmentación aún no entrenado'
+        }
+        reason={data.reason}
+        onTrain={onTrain}
+        training={training}
+      />
+    );
+  }
+
+  const summary = data.summary || { totalClientsAnalyzed: 0, silhouetteScore: 0, inertia: 0 };
+  const clusters = data.clusters || [];
+  const clientSegments = data.clientSegments || [];
+  const churnRiskClients = data.churnRiskClients || [];
+  const learningCurve = data.learningCurve || [];
 
   const formatBs = (val: number) =>
-    `Bs. ${Number(val || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+    `Bs. ${Number(val || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const handleCopyContacts = () => {
     const text = churnRiskClients
@@ -95,407 +114,253 @@ export const RfmSegmentationView: React.FC = () => {
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const getClusterIcon = (clusterId: number) => {
-    if (clusterId === 0) return <Award size={15} />;
-    if (clusterId === 1) return <Zap size={15} />;
-    if (clusterId === 2) return <Target size={15} />;
-    return <UserX size={15} />;
-  };
+  // Escalas reales del espacio latente 2D (z1, z2)
+  const xs = clientSegments.map((c) => c.latentX ?? c.recencyDays);
+  const ys = clientSegments.map((c) => c.latentY ?? c.monetaryTotal);
+  const minX = Math.min(...xs, -1);
+  const maxX = Math.max(...xs, 1);
+  const minY = Math.min(...ys, -1);
+  const maxY = Math.max(...ys, 1);
+  const rangeX = maxX - minX || 1;
+  const rangeY = maxY - minY || 1;
 
-  // Escalas para Scatter Plot Opcional
-  const maxRecency = Math.max(...clientSegments.map((c) => c.recencyDays), 60);
-  const maxMonetary = Math.max(...clientSegments.map((c) => c.monetaryTotal), 500);
-  const svgWidth = 840;
-  const svgHeight = 260;
-  const padLeft = 65;
-  const padRight = 30;
-  const padTop = 20;
-  const padBottom = 40;
-  const graphWidth = svgWidth - padLeft - padRight;
-  const graphHeight = svgHeight - padTop - padBottom;
-  const getScatterX = (recency: number) => padLeft + (recency / (maxRecency * 1.05)) * graphWidth;
-  const getScatterY = (monetary: number) => padTop + graphHeight - (monetary / (maxMonetary * 1.1)) * graphHeight;
+  const sw = 560;
+  const sh = 270;
+  const spl = 48;
+  const spr = 24;
+  const spt = 22;
+  const spb = 34;
+  const sgw = sw - spl - spr;
+  const sgh = sh - spt - spb;
+  const sx = (v: number) => spl + ((v - minX) / rangeX) * sgw;
+  const sy = (v: number) => spt + sgh - ((v - minY) / rangeY) * sgh;
 
-  // Detalle técnico colapsable
-  const techDetails = (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-        gap: '0.65rem',
-        padding: '0.85rem',
-        backgroundColor: '#FFFFFF',
-        borderRadius: '8px',
-        border: '1px solid #EAE6DF',
-      }}
-    >
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>COEFICIENTE SILHOUETTE</div>
-        <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#047857' }}>{summary.silhouetteScore.toFixed(2)} (Alta cohesión)</div>
-      </div>
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>INERCIA WSS</div>
-        <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1C1510' }}>{summary.inertia.toFixed(2)}</div>
-      </div>
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>CUENTAS EVALUADAS</div>
-        <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1C1510' }}>{summary.totalClientsAnalyzed} clientes</div>
-      </div>
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>ESPACIO VECTORIAL</div>
-        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#1C1510' }}>
-          Normalización Min-Max ℝ³ (Recencia, Frecuencia, Valor)
-        </div>
-      </div>
-    </div>
-  );
+  const hoveredClient = clientSegments.find((c) => c.id_cliente === hoveredId);
+
+  // Curva de reconstrucción AE
+  const lw = 340;
+  const lh = 175;
+  const maxLoss = Math.max(...learningCurve.map((c) => c.loss), 0.1);
+  const lpl = 40;
+  const lpr = 16;
+  const lpt = 16;
+  const lpb = 28;
+  const lpath = learningCurve
+    .map((c, i) => {
+      const px = lpl + (i / Math.max(1, learningCurve.length - 1)) * (lw - lpl - lpr);
+      const py = lpt + (lh - lpt - lpb) - (c.loss / (maxLoss * 1.1)) * (lh - lpt - lpb);
+      return `${i === 0 ? 'M' : 'L'} ${px} ${py}`;
+    })
+    .join(' ');
+
+  const visibleSegments =
+    selectedClusterId === null
+      ? clientSegments
+      : clientSegments.filter((c) => c.clusterId === selectedClusterId);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem', color: '#1C1510' }}>
-      {/* 1. VEREDICTO EJECUTIVO DE RETENCIÓN DE CLIENTES */}
-      {executiveVerdict && (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+      {data.trainedAt && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', fontSize: '0.76rem', color: '#736B63', gap: '0.5rem' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <Users size={13} />
+            Compradores analizados: <strong>{summary.totalClientsAnalyzed}</strong> · Sin compras excluidos: <strong>{summary.nonBuyersCount ?? 0}</strong>
+          </span>
+          <span>Último entrenamiento: {new Date(data.trainedAt).toLocaleString('es-BO')}</span>
+        </div>
+      )}
+
+      {data.executiveVerdict && (
         <ExecutiveVerdictCard
-          verdict={executiveVerdict}
-          modelTechDetails={techDetails}
+          verdict={data.executiveVerdict}
+          modelTechDetails={
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.65rem', padding: '0.85rem', backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #EAE6DF' }}>
+              <div>
+                <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>ARQUITECTURA</div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1C1510' }}>8 → 6 → 2 → 6 → 8</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>SILHOUETTE REAL</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#047857' }}>{summary.silhouetteScore.toFixed(3)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>INERCIA K-MEANS++</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1C1510' }}>{summary.inertia.toFixed(2)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>MSE RECONSTRUCCIÓN</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1D4ED8' }}>{summary.reconstructionMse?.toFixed(4) ?? '—'}</div>
+              </div>
+            </div>
+          }
         />
       )}
 
-      {/* 2. CABECERA COMPACTA DE ACCIONES */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '0.75rem',
-          backgroundColor: '#FFFFFF',
-          padding: '0.75rem 1.15rem',
-          borderRadius: '10px',
-          border: '1px solid #EAE6DF',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-          <Target size={17} style={{ color: '#8B5E34' }} />
-          <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#1C1510' }}>
-            Segmentación RFM K-Means (4 Grupos Estratégicos)
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          <button
-            type="button"
-            onClick={() => setShowScatterPlot((prev) => !prev)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.35rem 0.75rem',
-              borderRadius: '6px',
-              border: '1px solid #D1C9BF',
-              backgroundColor: showScatterPlot ? '#F3EFEA' : '#FAF8F5',
-              color: '#5C4033',
-              fontSize: '0.78rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            <ScatterChart size={13} />
-            <span>{showScatterPlot ? 'Ocultar Mapa 2D' : 'Ver Mapa 2D RFM'}</span>
-          </button>
-
-          <button
-            onClick={loadData}
-            disabled={loading}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.35rem 0.75rem',
-              borderRadius: '6px',
-              border: '1px solid #8B5E34',
-              backgroundColor: '#8B5E34',
-              color: '#FFFFFF',
-              fontSize: '0.78rem',
-              fontWeight: 600,
-              cursor: loading ? 'not-allowed' : 'pointer',
-            }}
-          >
-            <RefreshCw size={12} className={loading ? 'spin' : ''} />
-            <span>Recalcular</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 3. LAS 4 TARJETAS DE SEGMENTOS LIMPIAS Y CONCISAS */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-          gap: '0.85rem',
-        }}
-      >
-        {clusters.map((c) => {
-          const isSelected = selectedClusterId === c.clusterId;
+      {/* Tarjetas de segmentos dinámicos */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+        {clusters.map((cl) => {
+          const active = selectedClusterId === cl.clusterId;
           return (
-            <div
-              key={c.clusterId}
-              onClick={() => setSelectedClusterId(isSelected ? null : c.clusterId)}
+            <button
+              key={cl.clusterId}
+              type="button"
+              onClick={() => setSelectedClusterId(active ? null : cl.clusterId)}
               style={{
-                backgroundColor: isSelected ? '#FAF8F5' : '#FFFFFF',
+                textAlign: 'left',
+                padding: '0.95rem',
                 borderRadius: '10px',
-                border: isSelected ? `2px solid ${c.color}` : '1px solid #EAE6DF',
-                padding: '0.95rem 1.05rem',
+                border: active ? `2px solid ${cl.color}` : '1px solid #EAE6DF',
+                backgroundColor: '#FFFFFF',
                 cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
               }}
             >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: c.color }}>
-                    {getClusterIcon(c.clusterId)}
-                    <span style={{ fontWeight: 700, fontSize: '0.86rem' }}>{c.label}</span>
-                  </div>
-                  <span
-                    style={{
-                      fontSize: '0.74rem',
-                      fontWeight: 700,
-                      backgroundColor: `${c.color}15`,
-                      color: c.color,
-                      padding: '0.12rem 0.45rem',
-                      borderRadius: '4px',
-                    }}
-                  >
-                    {c.percentage}% ({c.clientCount})
-                  </span>
-                </div>
-
-                <div style={{ fontSize: '0.75rem', color: '#736B63', margin: '0.45rem 0' }}>
-                  Ticket prom: <strong>{formatBs(c.centroid.monetaryTotal)}</strong> · Inactividad: <strong>{Math.round(c.centroid.recencyDays)}d</strong>
-                </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: cl.color }}>{cl.label}</span>
+                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#1C1510' }}>{cl.percentage}%</span>
               </div>
-
-              <div
-                style={{
-                  fontSize: '0.73rem',
-                  color: '#374151',
-                  borderTop: '1px solid #F1EFEA',
-                  paddingTop: '0.45rem',
-                  lineHeight: 1.35,
-                }}
-              >
-                <strong>Acción:</strong> {c.strategicAction}
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#1C1510', marginBottom: '0.35rem' }}>
+                {cl.clientCount} cliente(s)
               </div>
-            </div>
+              <div style={{ fontSize: '0.73rem', color: '#5A524A', lineHeight: 1.4 }}>
+                Recencia: {cl.centroid.recencyDays} d · Frec.: {cl.centroid.frequencyCount} · Prom.: {formatBs(cl.centroid.monetaryTotal)}
+              </div>
+            </button>
           );
         })}
       </div>
 
-      {/* 4. MAPA 2D RFM (SE MUESTRA SOLO AL SOLICITARLO PARA MANTENER LA VISTA LIMPIA) */}
-      {showScatterPlot && (
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            borderRadius: '12px',
-            border: '1px solid #EAE6DF',
-            padding: '1.15rem',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.75rem',
-            animation: 'fadeIn 0.2s ease',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: '#1C1510' }}>
-              Mapa de Dispersión: Inactividad (X) vs Inversión Acumulada (Y)
-            </h4>
-            <span style={{ fontSize: '0.74rem', color: '#736B63' }}>Pasa el cursor sobre un punto para ver el cliente</span>
+      {/* Espacio latente 2D + curva MSE del Autoencoder */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
+        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF', padding: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.5rem' }}>
+            <Network size={15} color="#047857" />
+            <h5 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700, color: '#1C1510' }}>
+              Espacio Latente 2D del Autoencoder (z₁, z₂)
+            </h5>
           </div>
+          <svg viewBox={`0 0 ${sw} ${sh}`} style={{ width: '100%', height: 'auto' }}>
+            <rect x={spl} y={spt} width={sgw} height={sgh} fill="#FBF9F5" stroke="#EAE6DF" />
+            {visibleSegments.map((c) => {
+              const cx = sx(c.latentX ?? c.recencyDays);
+              const cy = sy(c.latentY ?? c.monetaryTotal);
+              const color = c.clusterColor || '#1D4ED8';
+              return (
+                <circle
+                  key={c.id_cliente}
+                  cx={cx}
+                  cy={cy}
+                  r={hoveredId === c.id_cliente ? 8 : 6}
+                  fill={color}
+                  fillOpacity={0.85}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.5}
+                  onMouseEnter={() => setHoveredId(c.id_cliente)}
+                  onMouseLeave={() => setHoveredId(null)}
+                  style={{ cursor: 'pointer' }}
+                />
+              );
+            })}
+            <text x={spl + sgw / 2} y={sh - 10} textAnchor="middle" fontSize={10} fill="#736B63">
+              Dimensión latente z₁ (Encoder PyTorch)
+            </text>
+            <text x={16} y={spt + sgh / 2} textAnchor="middle" fontSize={10} fill="#736B63" transform={`rotate(-90 16 ${spt + sgh / 2})`}>
+              Dimensión latente z₂
+            </text>
+          </svg>
+          {hoveredClient && (
+            <div style={{ marginTop: '0.45rem', fontSize: '0.76rem', color: '#1C1510', backgroundColor: '#F7F3EE', padding: '0.45rem 0.7rem', borderRadius: '6px' }}>
+              <strong>{hoveredClient.nombreCompleto}</strong> · {hoveredClient.clusterLabel} · {formatBs(hoveredClient.monetaryTotal)} ({hoveredClient.frequencyCount} compras, {hoveredClient.recencyDays} d sin compra)
+            </div>
+          )}
+        </div>
 
-          <div style={{ width: '100%', overflowX: 'auto', position: 'relative' }}>
-            <svg
-              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              style={{ width: '100%', minWidth: '660px', height: 'auto', display: 'block' }}
-            >
-              {[0, 0.5, 1].map((pct, idx) => {
-                const yVal = padTop + graphHeight * (1 - pct);
-                const mVal = Math.round(maxMonetary * 1.1 * pct);
+        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF', padding: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.5rem' }}>
+            <Activity size={15} color="#1D4ED8" />
+            <h5 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700, color: '#1C1510' }}>
+              Pérdida de Reconstrucción (Autoencoder MSE)
+            </h5>
+          </div>
+          {learningCurve.length > 1 ? (
+            <svg viewBox={`0 0 ${lw} ${lh}`} style={{ width: '100%', height: 'auto' }}>
+              {[0, 0.5, 1].map((t) => {
+                const v = maxLoss * 1.1 * t;
+                const py = lpt + (lh - lpt - lpb) - t * (lh - lpt - lpb);
                 return (
-                  <g key={idx}>
-                    <line x1={padLeft} y1={yVal} x2={svgWidth - padRight} y2={yVal} stroke="#F3F0EA" strokeWidth="1" strokeDasharray={pct === 0 ? 'none' : '3,3'} />
-                    <text x={padLeft - 8} y={yVal + 3} textAnchor="end" fontSize="10" fill="#A1978E">{formatBs(mVal)}</text>
+                  <g key={t}>
+                    <line x1={lpl} y1={py} x2={lw - lpr} y2={py} stroke="#F0ECE6" />
+                    <text x={lpl - 6} y={py + 3} textAnchor="end" fontSize={9.5} fill="#736B63">
+                      {v.toFixed(2)}
+                    </text>
                   </g>
                 );
               })}
-
-              <line x1={padLeft} y1={padTop + graphHeight} x2={svgWidth - padRight} y2={padTop + graphHeight} stroke="#D1C9BF" strokeWidth="1" />
-              <text x={padLeft + graphWidth / 2} y={padTop + graphHeight + 30} textAnchor="middle" fontSize="10" fill="#736B63">
-                Días de inactividad desde la última compra →
-              </text>
-
-              {clientSegments.map((client) => {
-                const cx = getScatterX(client.recencyDays);
-                const cy = getScatterY(client.monetaryTotal);
-                const cluster = clusters.find((c) => c.clusterId === client.clusterId);
-                const color = cluster?.color || '#8B5E34';
-                const isHov = hoveredClient?.id_cliente === client.id_cliente;
-
-                return (
-                  <circle
-                    key={client.id_cliente}
-                    cx={cx}
-                    cy={cy}
-                    r={isHov ? 7 : 4.5}
-                    fill={color}
-                    fillOpacity={0.75}
-                    stroke="#FFFFFF"
-                    strokeWidth={isHov ? 2 : 1}
-                    style={{ cursor: 'pointer' }}
-                    onMouseEnter={() => setHoveredClient(client)}
-                    onMouseLeave={() => setHoveredClient(null)}
-                  />
-                );
-              })}
+              <path d={lpath} fill="none" stroke="#1D4ED8" strokeWidth={2} />
+              <text x={lpl} y={lh - 8} fontSize={9} fill="#736B63">Época {learningCurve[0]?.epoch}</text>
+              <text x={lw - lpr} y={lh - 8} textAnchor="end" fontSize={9} fill="#736B63">Época {learningCurve[learningCurve.length - 1]?.epoch}</text>
             </svg>
-
-            {hoveredClient && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '10px',
-                  right: '16px',
-                  backgroundColor: '#1C1510',
-                  color: '#FFFFFF',
-                  borderRadius: '6px',
-                  padding: '0.5rem 0.8rem',
-                  fontSize: '0.74rem',
-                  pointerEvents: 'none',
-                }}
-              >
-                <div style={{ fontWeight: 700 }}>{hoveredClient.nombreCompleto}</div>
-                <div style={{ color: '#E5A96A' }}>{hoveredClient.clusterLabel}</div>
-                <div>Gasto: {formatBs(hoveredClient.monetaryTotal)} · Inactividad: {hoveredClient.recencyDays}d</div>
-              </div>
-            )}
-          </div>
+          ) : (
+            <p style={{ fontSize: '0.8rem', color: '#736B63' }}>Sin curva registrada.</p>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* 5. TABLA PRIORITARIA: RESCATE DE CLIENTES EN RIESGO DE DESERCIÓN (CHURN) */}
-      <div
-        style={{
-          backgroundColor: '#FFFFFF',
-          borderRadius: '12px',
-          border: '1px solid #EAE6DF',
-          padding: '1.15rem',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.85rem',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <UserX size={16} style={{ color: '#DC2626' }} />
-              <h4 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 700, color: '#1C1510' }}>
-                Plan de Rescate Inmediato: Clientes de Alto Valor en Riesgo
-              </h4>
-            </div>
-            <p style={{ margin: '0.15rem 0 0', fontSize: '0.76rem', color: '#736B63' }}>
-              Cuentas valiosas con más de 45 días de inactividad comercial identificadas para acción directa.
-            </p>
-          </div>
-
-          <button
-            onClick={handleCopyContacts}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.35rem 0.75rem',
-              borderRadius: '6px',
-              border: '1px solid #D1C9BF',
-              backgroundColor: copied ? '#ECFDF5' : '#FFFFFF',
-              color: copied ? '#065F46' : '#1C1510',
-              fontSize: '0.76rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            {copied ? <CheckCircle2 size={13} style={{ color: '#059669' }} /> : <Copy size={13} />}
-            <span>{copied ? '¡Contactos Copiados!' : 'Copiar Lista para WhatsApp'}</span>
-          </button>
+      {/* Tabla de clientes en riesgo */}
+      <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF', padding: '1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.7rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <h4 style={{ margin: 0, fontSize: '0.92rem', color: '#1C1510', fontWeight: 700 }}>
+            Clientes en Riesgo de Inactividad ({churnRiskClients.length})
+          </h4>
+          {churnRiskClients.length > 0 && (
+            <button
+              type="button"
+              onClick={handleCopyContacts}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                padding: '0.35rem 0.75rem',
+                borderRadius: '6px',
+                border: '1px solid #EAE6DF',
+                backgroundColor: '#FFFFFF',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                color: '#1C1510',
+              }}
+            >
+              {copied ? <CheckCircle2 size={14} color="#047857" /> : <Copy size={14} />}
+              <span>{copied ? 'Copiado' : 'Copiar contactos'}</span>
+            </button>
+          )}
         </div>
-
-        {/* Tabla Limpia de Clientes en Riesgo */}
-        <div style={{ overflowX: 'auto', border: '1px solid #EAE6DF', borderRadius: '8px' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.81rem', textAlign: 'left' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
             <thead>
-              <tr style={{ backgroundColor: '#FAF8F5', borderBottom: '1px solid #EAE6DF', color: '#5C4033' }}>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600 }}>Cliente</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600 }}>Contacto</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600, textAlign: 'right' }}>Inactividad</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600, textAlign: 'right' }}>Gasto Histórico</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600 }}>Acción Comercial Sugerida</th>
+              <tr style={{ borderBottom: '1px solid #EAE6DF', color: '#736B63', textAlign: 'left' }}>
+                <th style={{ padding: '0.5rem' }}>Cliente</th>
+                <th style={{ padding: '0.5rem' }}>Contacto</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Días sin compra</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Compras</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Gasto histórico</th>
               </tr>
             </thead>
             <tbody>
-              {churnRiskClients.length === 0 ? (
+              {churnRiskClients.map((c) => (
+                <tr key={c.id_cliente} style={{ borderBottom: '1px solid #F5F2EC' }}>
+                  <td style={{ padding: '0.5rem', fontWeight: 600, color: '#1C1510' }}>{c.nombreCompleto}</td>
+                  <td style={{ padding: '0.5rem', color: '#5A524A' }}>{c.email || c.telefono || 'Sin contacto'}</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right', color: '#C2410C', fontWeight: 700 }}>{c.diasSinCompra} días</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right' }}>{c.comprasTotales}</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 600 }}>{formatBs(c.gastoHistorico)}</td>
+                </tr>
+              ))}
+              {churnRiskClients.length === 0 && (
                 <tr>
-                  <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: '#059669', fontWeight: 600 }}>
-                    Excelente: No hay clientes valiosos en riesgo crítico de deserción en este momento.
+                  <td colSpan={5} style={{ padding: '1rem', textAlign: 'center', color: '#736B63' }}>
+                    No se detectaron clientes reales en riesgo de abandono.
                   </td>
                 </tr>
-              ) : (
-                churnRiskClients.map((client, idx) => (
-                  <tr
-                    key={client.id_cliente}
-                    style={{
-                      borderBottom: '1px solid #F3F0EA',
-                      backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#FDFCFB',
-                    }}
-                  >
-                    <td style={{ padding: '0.65rem 0.9rem' }}>
-                      <div style={{ fontWeight: 600, color: '#1C1510' }}>{client.nombreCompleto}</div>
-                    </td>
-                    <td style={{ padding: '0.65rem 0.9rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        {client.telefono && (
-                          <a
-                            href={`https://wa.me/${client.telefono.replace(/[^0-9]/g, '')}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: '#047857', fontWeight: 600, textDecoration: 'none', fontSize: '0.75rem' }}
-                          >
-                            <PhoneCall size={12} />
-                            {client.telefono}
-                          </a>
-                        )}
-                        {client.email && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: '#736B63', fontSize: '0.72rem' }}>
-                            <Mail size={12} />
-                            {client.email}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td style={{ padding: '0.65rem 0.9rem', textAlign: 'right' }}>
-                      <span style={{ fontWeight: 700, color: '#DC2626', backgroundColor: '#FEF2F2', padding: '0.15rem 0.4rem', borderRadius: '4px' }}>
-                        {client.diasSinCompra} días
-                      </span>
-                    </td>
-                    <td style={{ padding: '0.65rem 0.9rem', textAlign: 'right', fontWeight: 700, color: '#1C1510' }}>
-                      {formatBs(client.gastoHistorico)}
-                    </td>
-                    <td style={{ padding: '0.65rem 0.9rem' }}>
-                      <span style={{ fontSize: '0.74rem', color: '#92400E', backgroundColor: '#FEF3C7', padding: '0.2rem 0.45rem', borderRadius: '4px' }}>
-                        {client.accionRecomendada}
-                      </span>
-                    </td>
-                  </tr>
-                ))
               )}
             </tbody>
           </table>

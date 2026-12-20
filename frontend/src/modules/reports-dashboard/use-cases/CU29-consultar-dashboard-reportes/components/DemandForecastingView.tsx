@@ -1,65 +1,99 @@
 /**
  * @file DemandForecastingView.tsx
- * @caso-de-uso CU29 — Consultar Dashboard (Business Intelligence & Machine Learning)
- * @subsistema Inteligencia de Negocios y Reportes
- * @capa Presentacion (React)
- * @descripcion Vista de Toma de Decisiones basada en Modelo Supervisado: Red Neuronal
- * Artificial (MLP) entrenada con propagacion hacia atras (Backpropagation) y activacion ReLU.
- * Proyecta la demanda de ventas para las proximas 4 semanas con intervalos de confianza
- * del 95% y genera la Matriz Prescriptiva de Reabastecimiento por Sucursal.
- * Diseno ejecutivo optimizado para decision rapida y libre de saturacion visual.
+ * @caso-de-uso CU29 — Consultar Dashboard (Red Neuronal Supervisada: MLP PyTorch)
+ * @descripcion Muestra pronóstico semanal real, curva de pérdida (trainLoss vs valLoss),
+ * comparación contra líneas base (Media Móvil / Naïve) y matriz de reabastecimiento real.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  BrainCircuit,
   AlertTriangle,
   Package,
   RefreshCw,
   Building2,
-  ArrowUpRight,
+  TrendingUp,
+  Activity,
 } from 'lucide-react';
 import { reportsService } from '../services/reports.service';
 import type { DemandPredictionResult } from '../types/reports.types';
 import { ExecutiveVerdictCard } from './ExecutiveVerdictCard';
+import { MlEmptyState } from './MlEmptyState';
 
 interface DemandForecastingViewProps {
   branches?: { id_sucursal: number; nombre: string }[];
+  refreshKey?: number;
+  onTrain?: (branchId?: number) => void;
+  training?: boolean;
 }
 
-export const DemandForecastingView: React.FC<DemandForecastingViewProps> = ({ branches = [] }) => {
+export const DemandForecastingView: React.FC<DemandForecastingViewProps> = ({
+  branches = [],
+  refreshKey = 0,
+  onTrain,
+  training,
+}) => {
   const [selectedBranchId, setSelectedBranchId] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(true);
   const [data, setData] = useState<DemandPredictionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [urgencyFilter, setUrgencyFilter] = useState<'ALL' | 'CRITICO' | 'RECOMENDADO'>('ALL');
 
-  const loadData = async (branchId?: number) => {
+  const loadData = useCallback(async (branchId?: number) => {
     try {
       setLoading(true);
       setError(null);
       const res = await reportsService.getDemandPredictions(branchId);
       setData(res);
     } catch (err: any) {
-      setError(err?.message || 'Error al cargar predicciones de la red neuronal.');
+      setError(err?.response?.data?.message || err?.message || 'Error al cargar el modelo de demanda.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData(selectedBranchId);
-  }, [selectedBranchId]);
+  }, [selectedBranchId, refreshKey, loadData]);
+
+  const branchSelector = branches.length > 0 && (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem' }}>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', color: '#5A524A' }}>
+        <Building2 size={14} />
+        <label htmlFor="ml-branch-select" style={{ fontWeight: 600 }}>Alcance:</label>
+        <select
+          id="ml-branch-select"
+          value={selectedBranchId ?? ''}
+          onChange={(e) => setSelectedBranchId(e.target.value ? Number(e.target.value) : undefined)}
+          style={{
+            padding: '0.35rem 0.65rem',
+            borderRadius: '6px',
+            border: '1px solid #D6CFC7',
+            backgroundColor: '#FFFFFF',
+            fontSize: '0.8rem',
+            color: '#1C1510',
+          }}
+        >
+          <option value="">Todas las sucursales</option>
+          {branches.map((b) => (
+            <option key={b.id_sucursal} value={b.id_sucursal}>
+              {b.nombre}
+            </option>
+          ))}
+        </select>
+      </div>
+      {data?.trainedAt && (
+        <span style={{ fontSize: '0.75rem', color: '#736B63' }}>
+          Último entrenamiento: {new Date(data.trainedAt).toLocaleString('es-BO')} · Datos: {data.dataFrom || '—'} a {data.dataTo || '—'}
+        </span>
+      )}
+    </div>
+  );
 
   if (loading && !data) {
     return (
-      <div style={{ padding: '3.5rem 2rem', textAlign: 'center', backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF' }}>
-        <RefreshCw size={28} className="spin" style={{ color: '#8B5E34', marginBottom: '0.75rem', animation: 'spin 1s linear infinite' }} />
-        <h4 style={{ margin: '0 0 0.4rem', color: '#1C1510', fontSize: '1rem', fontWeight: 600 }}>Entrenando Red Neuronal en Tiempo Real...</h4>
-        <p style={{ margin: 0, color: '#736B63', fontSize: '0.84rem' }}>
-          Extrayendo series temporales multi-tenant, normalizando matrices y ejecutando descenso por gradiente.
-        </p>
+      <div style={{ padding: '3rem 2rem', textAlign: 'center', backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF' }}>
+        <RefreshCw size={26} style={{ color: '#1D4ED8', marginBottom: '0.65rem', animation: 'spin 1s linear infinite' }} />
+        <p style={{ margin: 0, color: '#5A524A', fontSize: '0.88rem' }}>Cargando último modelo supervisado MLP...</p>
       </div>
     );
   }
@@ -67,505 +101,387 @@ export const DemandForecastingView: React.FC<DemandForecastingViewProps> = ({ br
   if (error || !data) {
     return (
       <div style={{ padding: '2rem', textAlign: 'center', backgroundColor: '#FEF2F2', borderRadius: '12px', border: '1px solid #FCA5A5', color: '#991B1B' }}>
-        <AlertTriangle size={24} style={{ marginBottom: '0.5rem' }} />
-        <p style={{ margin: '0 0 1rem', fontSize: '0.9rem', fontWeight: 500 }}>{error || 'No se pudieron calcular las predicciones.'}</p>
+        <AlertTriangle size={22} style={{ marginBottom: '0.5rem' }} />
+        <p style={{ margin: '0 0 0.9rem', fontSize: '0.88rem' }}>{error || 'No se pudo consultar el modelo.'}</p>
         <button
+          type="button"
           onClick={() => loadData(selectedBranchId)}
-          style={{ padding: '0.4rem 1rem', backgroundColor: '#991B1B', color: '#FFFFFF', border: 'none', borderRadius: '6px', fontSize: '0.82rem', cursor: 'pointer' }}
+          style={{ padding: '0.4rem 1rem', backgroundColor: '#991B1B', color: '#FFFFFF', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '0.82rem' }}
         >
-          Reintentar Inferencia
+          Reintentar
         </button>
       </div>
     );
   }
 
-  const { executiveVerdict, historicalWeeks, forecastWeeks, modelMetrics, replenishmentAlerts } = data;
+  if (data.status === 'NOT_TRAINED' || data.status === 'INSUFFICIENT_DATA') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+        {branchSelector}
+        <MlEmptyState
+          status={data.status}
+          title={
+            data.status === 'INSUFFICIENT_DATA'
+              ? 'Historial insuficiente para entrenar la red MLP'
+              : 'Red Neuronal de Demanda aún no entrenada'
+          }
+          reason={data.reason}
+          onTrain={onTrain ? () => onTrain(selectedBranchId) : undefined}
+          training={training}
+        />
+      </div>
+    );
+  }
 
-  // Filtrado de la tabla según urgencia para evitar saturación de filas innecesarias
+  const historicalWeeks = data.historicalWeeks || [];
+  const forecastWeeks = data.forecastWeeks || [];
+  const learningCurve = data.learningCurve || [];
+  const modelMetrics = data.modelMetrics;
+  const replenishmentAlerts = data.replenishmentAlerts || [];
+  const baselineComparison = modelMetrics?.baselineComparison || [];
+
   const filteredAlerts = replenishmentAlerts.filter((row) => {
     if (urgencyFilter === 'CRITICO') return row.urgencia === 'CRITICO';
-    if (urgencyFilter === 'RECOMENDADO') return row.urgencia === 'RECOMENDADO' || row.urgencia === 'CRITICO';
+    if (urgencyFilter === 'RECOMENDADO') return row.urgencia === 'CRITICO' || row.urgencia === 'RECOMENDADO';
     return true;
   });
 
-  // Conteo de alertas
-  const criticosCount = replenishmentAlerts.filter((a) => a.urgencia === 'CRITICO').length;
-  const recomendadosCount = replenishmentAlerts.filter((a) => a.urgencia === 'RECOMENDADO').length;
-
-  // Escalas del Gráfico SVG
-  const allPoints = [
-    ...historicalWeeks.map((h) => ({ label: h.weekLabel, actual: h.actualUnits, predicted: null, lower: null, upper: null })),
-    ...forecastWeeks.map((f) => ({ label: f.weekLabel, actual: null, predicted: f.predictedUnits, lower: f.confidenceLower, upper: f.confidenceUpper })),
-  ];
-
-  const maxVal = Math.max(
+  // Gráfico de serie temporal real + pronóstico
+  const allCount = Math.max(2, historicalWeeks.length + forecastWeeks.length);
+  const maxUnits = Math.max(
     ...historicalWeeks.map((h) => h.actualUnits),
     ...forecastWeeks.map((f) => f.confidenceUpper),
-    10,
+    5,
   );
+  const w = 820;
+  const h = 230;
+  const pl = 46;
+  const pr = 22;
+  const pt = 20;
+  const pb = 34;
+  const gw = w - pl - pr;
+  const gh = h - pt - pb;
+  const gx = (i: number) => pl + (i / (allCount - 1)) * gw;
+  const gy = (v: number) => pt + gh - (v / (maxUnits * 1.15)) * gh;
 
-  const svgWidth = 840;
-  const svgHeight = 230;
-  const padLeft = 50;
-  const padRight = 30;
-  const padTop = 25;
-  const padBottom = 35;
-  const graphWidth = svgWidth - padLeft - padRight;
-  const graphHeight = svgHeight - padTop - padBottom;
-
-  const getX = (index: number) => padLeft + (index / (allPoints.length - 1)) * graphWidth;
-  const getY = (val: number) => padTop + graphHeight - (val / (maxVal * 1.15)) * graphHeight;
-
-  const histCoords = historicalWeeks.map((h, i) => ({ x: getX(i), y: getY(h.actualUnits) }));
-  const histPathD = histCoords.reduce((acc, pt, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`, '');
-
-  const lastHist = histCoords[histCoords.length - 1];
-  const forecastCoords = forecastWeeks.map((f, i) => ({
-    x: getX(historicalWeeks.length + i),
-    y: getY(f.predictedUnits),
-    yUpper: getY(f.confidenceUpper),
-    yLower: getY(f.confidenceLower),
+  const histPath = historicalWeeks
+    .map((ptH, i) => `${i === 0 ? 'M' : 'L'} ${gx(i)} ${gy(ptH.actualUnits)}`)
+    .join(' ');
+  const lastHistIdx = Math.max(0, historicalWeeks.length - 1);
+  const lastHistX = gx(lastHistIdx);
+  const lastHistY = gy(historicalWeeks[lastHistIdx]?.actualUnits || 0);
+  const fcCoords = forecastWeeks.map((f, i) => ({
+    x: gx(historicalWeeks.length + i),
+    y: gy(f.predictedUnits),
+    yUp: gy(f.confidenceUpper),
+    yLo: gy(f.confidenceLower),
+    label: f.weekLabel,
+    val: f.predictedUnits,
   }));
+  const fcPath =
+    fcCoords.length > 0
+      ? `M ${lastHistX} ${lastHistY} ${fcCoords.map((c) => `L ${c.x} ${c.y}`).join(' ')}`
+      : '';
+  const bandPath =
+    fcCoords.length > 0
+      ? `M ${lastHistX} ${lastHistY} ${fcCoords.map((c) => `L ${c.x} ${c.yUp}`).join(' ')} ${[...fcCoords]
+          .reverse()
+          .map((c) => `L ${c.x} ${c.yLo}`)
+          .join(' ')} Z`
+      : '';
 
-  const fullForecastCoords = [lastHist, ...forecastCoords.map((c) => ({ x: c.x, y: c.y }))];
-  const forecastPathD = fullForecastCoords.reduce((acc, pt, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`, '');
-
-  const confidencePolygonD = `
-    M ${lastHist.x} ${lastHist.y}
-    ${forecastCoords.map((c) => `L ${c.x} ${c.yUpper}`).join(' ')}
-    ${[...forecastCoords].reverse().map((c) => `L ${c.x} ${c.yLower}`).join(' ')}
-    Z
-  `;
-
-  // Detalle técnico que se muestra solo si el usuario despliega la opción (evita saturar)
-  const techDetails = (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-        gap: '0.65rem',
-        padding: '0.85rem',
-        backgroundColor: '#FFFFFF',
-        borderRadius: '8px',
-        border: '1px solid #EAE6DF',
-      }}
-    >
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>R² SCORE</div>
-        <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#047857' }}>{(modelMetrics.r2Score * 100).toFixed(1)}%</div>
-      </div>
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>ERROR MSE</div>
-        <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1C1510' }}>{modelMetrics.mseLoss.toFixed(4)}</div>
-      </div>
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>DESVIACIÓN RMSE</div>
-        <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1C1510' }}>±{modelMetrics.rmse.toFixed(1)} u.</div>
-      </div>
-      <div>
-        <div style={{ fontSize: '0.68rem', color: '#736B63', fontWeight: 600 }}>CONFIGURACIÓN</div>
-        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#1C1510' }}>
-          MLP ReLU ({modelMetrics.epochsTrained} épocas, {modelMetrics.trainingSamples} registros)
-        </div>
-      </div>
-    </div>
+  // Gráfico de curva de pérdida (trainLoss vs valLoss)
+  const lw = 380;
+  const lh = 165;
+  const lpl = 40;
+  const lpr = 16;
+  const lpt = 16;
+  const lpb = 28;
+  const lgw = lw - lpl - lpr;
+  const lgh = lh - lpt - lpb;
+  const maxLoss = Math.max(
+    ...learningCurve.map((c) => Math.max(c.trainLoss, c.valLoss)),
+    0.1,
   );
+  const lgx = (i: number) => lpl + (i / Math.max(1, learningCurve.length - 1)) * lgw;
+  const lgy = (v: number) => lpt + lgh - (v / (maxLoss * 1.1)) * lgh;
+  const trainLossPath = learningCurve
+    .map((c, i) => `${i === 0 ? 'M' : 'L'} ${lgx(i)} ${lgy(c.trainLoss)}`)
+    .join(' ');
+  const valLossPath = learningCurve
+    .map((c, i) => `${i === 0 ? 'M' : 'L'} ${lgx(i)} ${lgy(c.valLoss)}`)
+    .join(' ');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem', color: '#1C1510' }}>
-      {/* 1. VEREDICTO EJECUTIVO DE DIAGNÓSTICO (INTERPRETACIÓN CLARA PARA EL ADMIN) */}
-      {executiveVerdict && (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+      {branchSelector}
+
+      {data.executiveVerdict && (
         <ExecutiveVerdictCard
-          verdict={executiveVerdict}
-          modelTechDetails={techDetails}
+          verdict={data.executiveVerdict}
+          modelTechDetails={
+            modelMetrics && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem', padding: '0.85rem', backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #EAE6DF' }}>
+                <div>
+                  <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>ARQUITECTURA</div>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1C1510' }}>
+                    {(modelMetrics.architecture || [9, 16, 8, 1]).join(' → ')}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>MAE / RMSE (VAL)</div>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1D4ED8' }}>
+                    {modelMetrics.mae ?? '—'} / {modelMetrics.rmse}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>R² REAL (HOLD-OUT)</div>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: modelMetrics.r2Score >= 0.4 ? '#047857' : '#B45309' }}>
+                    {modelMetrics.r2Score}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.67rem', color: '#736B63', fontWeight: 700 }}>ÉPOCA ÓPTIMA / MUESTRAS</div>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1C1510' }}>
+                    {modelMetrics.epochsTrained} / {modelMetrics.trainingSamples}+{modelMetrics.validationSamples ?? 0}
+                  </div>
+                </div>
+              </div>
+            )
+          }
         />
       )}
 
-      {/* 2. BARRA DE CONTROL COMPACTA: SUCURSAL Y ACCIONES */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '0.75rem',
-          backgroundColor: '#FFFFFF',
-          padding: '0.75rem 1.15rem',
-          borderRadius: '10px',
-          border: '1px solid #EAE6DF',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <BrainCircuit size={17} style={{ color: '#8B5E34' }} />
-          <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#1C1510' }}>
-            Pronóstico de Demanda a 4 Semanas (MLP Supervisado)
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          {branches.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <Building2 size={14} style={{ color: '#8B5E34' }} />
-              <select
-                value={selectedBranchId ?? ''}
-                onChange={(e) => setSelectedBranchId(e.target.value ? Number(e.target.value) : undefined)}
-                style={{
-                  padding: '0.35rem 0.65rem',
-                  borderRadius: '6px',
-                  border: '1px solid #D1C9BF',
-                  backgroundColor: '#FAF8F5',
-                  fontSize: '0.78rem',
-                  color: '#1C1510',
-                  fontWeight: 500,
-                  outline: 'none',
-                }}
-              >
-                <option value="">Consolidado Nacional (Todas)</option>
-                {branches.map((b) => (
-                  <option key={b.id_sucursal} value={b.id_sucursal}>
-                    {b.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <button
-            onClick={() => loadData(selectedBranchId)}
-            disabled={loading}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.35rem 0.75rem',
-              borderRadius: '6px',
-              border: '1px solid #8B5E34',
-              backgroundColor: '#8B5E34',
-              color: '#FFFFFF',
-              fontSize: '0.78rem',
-              fontWeight: 600,
-              cursor: loading ? 'not-allowed' : 'pointer',
-            }}
-          >
-            <RefreshCw size={12} className={loading ? 'spin' : ''} />
-            <span>Recalcular</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 3. GRÁFICO SVG NATIVO LIMPIO (TRAYECTORIA HISTÓRICA VS PRONÓSTICO) */}
-      <div
-        style={{
-          backgroundColor: '#FFFFFF',
-          borderRadius: '12px',
-          border: '1px solid #EAE6DF',
-          padding: '1.15rem',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.75rem',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <div>
-            <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 700, color: '#1C1510' }}>
-              Tendencia de Ventas: 8 Semanas Previas vs. 4 Semanas de Pronóstico
+      {/* Gráfico principal: serie real vs pronóstico 4 semanas */}
+      <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF', padding: '1.1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+            <TrendingUp size={16} color="#1D4ED8" />
+            <h4 style={{ margin: 0, fontSize: '0.94rem', color: '#1C1510', fontWeight: 700 }}>
+              Demanda Semanal Real vs Pronóstico MLP ({forecastWeeks.length} semanas)
             </h4>
-            <p style={{ margin: '0.15rem 0 0', fontSize: '0.76rem', color: '#736B63' }}>
-              La franja azul representa el rango estadístico esperado con un 95% de confianza.
-            </p>
           </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', fontSize: '0.74rem', fontWeight: 600 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ width: '12px', height: '3px', backgroundColor: '#8B5E34', borderRadius: '2px' }} />
-              <span style={{ color: '#5C4033' }}>Histórico Real</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ width: '12px', height: '0', borderTop: '2px dashed #2563EB' }} />
-              <span style={{ color: '#1D4ED8' }}>Inferencia Futura</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <span style={{ width: '10px', height: '10px', backgroundColor: '#DBEAFE', border: '1px solid #93C5FD', borderRadius: '2px' }} />
-              <span style={{ color: '#1E40AF' }}>Rango 95%</span>
-            </div>
+          <div style={{ display: 'flex', gap: '0.9rem', fontSize: '0.74rem', color: '#5A524A' }}>
+            <span>● Histórico real</span>
+            <span style={{ color: '#1D4ED8', fontWeight: 600 }}>● Pronóstico MLP (IC 95%)</span>
           </div>
         </div>
-
-        <div style={{ width: '100%', overflowX: 'auto' }}>
-          <svg
-            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-            style={{ width: '100%', minWidth: '660px', height: 'auto', display: 'block' }}
-          >
-            <defs>
-              <linearGradient id="cleanConfidenceGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.2" />
-                <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.04" />
-              </linearGradient>
-            </defs>
-
-            {/* Cuadrícula limpia con 3 líneas de referencia */}
-            {[0, 0.5, 1].map((pct, idx) => {
-              const yVal = padTop + graphHeight * (1 - pct);
-              const unitVal = Math.round(maxVal * 1.15 * pct);
+        <div style={{ overflowX: 'auto' }}>
+          <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', minWidth: '580px', height: 'auto' }}>
+            {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+              const val = Math.round(maxUnits * 1.15 * t);
+              const yPos = gy(val);
               return (
-                <g key={idx}>
-                  <line
-                    x1={padLeft}
-                    y1={yVal}
-                    x2={svgWidth - padRight}
-                    y2={yVal}
-                    stroke="#F3F0EA"
-                    strokeWidth="1"
-                    strokeDasharray={pct === 0 ? 'none' : '3,3'}
-                  />
-                  <text x={padLeft - 8} y={yVal + 3} textAnchor="end" fontSize="10" fill="#A1978E">
-                    {unitVal} u.
+                <g key={t}>
+                  <line x1={pl} y1={yPos} x2={w - pr} y2={yPos} stroke="#F0ECE6" strokeWidth={1} />
+                  <text x={pl - 8} y={yPos + 4} textAnchor="end" fontSize={10} fill="#736B63">
+                    {val}
                   </text>
                 </g>
               );
             })}
-
-            {/* Separador de Histórico a Pronóstico */}
-            <line
-              x1={lastHist.x}
-              y1={padTop}
-              x2={lastHist.x}
-              y2={padTop + graphHeight}
-              stroke="#D1C9BF"
-              strokeWidth="1.5"
-              strokeDasharray="4,4"
-            />
-            <text x={lastHist.x + 6} y={padTop + 14} textAnchor="start" fontSize="9" fontWeight="700" fill="#2563EB">
-              Futuro →
-            </text>
-
-            {/* Polígono de Banda 95% */}
-            <path d={confidencePolygonD} fill="url(#cleanConfidenceGrad)" stroke="#BFDBFE" strokeWidth="1" />
-
-            {/* Línea Histórica */}
-            <path d={histPathD} fill="none" stroke="#8B5E34" strokeWidth="2.5" strokeLinecap="round" />
-
-            {/* Puntos Históricos */}
-            {histCoords.map((pt, i) => (
-              <circle
-                key={`h-${i}`}
-                cx={pt.x}
-                cy={pt.y}
-                r={hoveredIndex === i ? 5 : 3.5}
-                fill="#FFFFFF"
-                stroke="#8B5E34"
-                strokeWidth="2"
-                onMouseEnter={() => setHoveredIndex(i)}
-                onMouseLeave={() => setHoveredIndex(null)}
-                style={{ cursor: 'pointer' }}
-              />
+            {bandPath && <path d={bandPath} fill="rgba(29, 78, 216, 0.14)" />}
+            {histPath && <path d={histPath} fill="none" stroke="#1C1510" strokeWidth={2.2} />}
+            {fcPath && <path d={fcPath} fill="none" stroke="#1D4ED8" strokeWidth={2.2} strokeDasharray="6 4" />}
+            {historicalWeeks.map((ptH, i) => {
+              const showLabel = i === 0 || i === historicalWeeks.length - 1 || i % Math.max(1, Math.floor(historicalWeeks.length / 6)) === 0;
+              return (
+                <g key={`h-${ptH.weekLabel}-${i}`}>
+                  <circle cx={gx(i)} cy={gy(ptH.actualUnits)} r={3} fill="#1C1510" />
+                  {showLabel && (
+                    <text x={gx(i)} y={h - 10} textAnchor="middle" fontSize={9.5} fill="#736B63">
+                      {ptH.weekLabel}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+            {fcCoords.map((c) => (
+              <g key={`f-${c.label}`}>
+                <circle cx={c.x} cy={c.y} r={3.8} fill="#1D4ED8" />
+                <text x={c.x} y={c.y - 9} textAnchor="middle" fontSize={10} fontWeight={700} fill="#1D4ED8">
+                  {c.val}
+                </text>
+                <text x={c.x} y={h - 10} textAnchor="middle" fontSize={9.5} fill="#1D4ED8" fontWeight={600}>
+                  {c.label}
+                </text>
+              </g>
             ))}
-
-            {/* Línea Pronóstico */}
-            <path
-              d={forecastPathD}
-              fill="none"
-              stroke="#2563EB"
-              strokeWidth="2.5"
-              strokeDasharray="5,4"
-              strokeLinecap="round"
-            />
-
-            {/* Puntos Pronóstico */}
-            {forecastCoords.map((c, i) => {
-              const f = forecastWeeks[i];
-              return (
-                <g key={`f-${i}`}>
-                  <circle
-                    cx={c.x}
-                    cy={c.y}
-                    r={5}
-                    fill="#FFFFFF"
-                    stroke="#2563EB"
-                    strokeWidth="2.5"
-                    style={{ cursor: 'pointer' }}
-                  />
-                  <text x={c.x} y={c.y - 9} textAnchor="middle" fontSize="10" fontWeight="700" fill="#1D4ED8">
-                    {f.predictedUnits} u.
-                  </text>
-                  <text x={c.x} y={padTop + graphHeight + 16} textAnchor="middle" fontSize="10" fontWeight="600" fill="#1D4ED8">
-                    {f.weekLabel}
-                  </text>
-                </g>
-              );
-            })}
           </svg>
         </div>
       </div>
 
-      {/* 4. MATRIZ DE REABASTECIMIENTO ACCIONABLE (CON FILTRO RÁPIDO PARA DECIDIR SIN SATURAR) */}
-      <div
-        style={{
-          backgroundColor: '#FFFFFF',
-          borderRadius: '12px',
-          border: '1px solid #EAE6DF',
-          padding: '1.15rem',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.85rem',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <Package size={16} style={{ color: '#8B5E34' }} />
-              <h4 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 700, color: '#1C1510' }}>
-                Matriz de Abastecimiento Prioritario
-              </h4>
+      {/* Dos paneles lado a lado: Curva de aprendizaje y Comparativa vs Líneas base */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
+        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF', padding: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Activity size={15} color="#047857" />
+              <h5 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700, color: '#1C1510' }}>
+                Curva de Aprendizaje (MSE Normalizado)
+              </h5>
             </div>
-            <p style={{ margin: '0.15rem 0 0', fontSize: '0.76rem', color: '#736B63' }}>
-              Enfócate en los productos con menos días de cobertura para evitar perder ventas.
-            </p>
+            <div style={{ fontSize: '0.7rem', color: '#5A524A', display: 'flex', gap: '0.6rem' }}>
+              <span style={{ color: '#047857', fontWeight: 600 }}>— Train</span>
+              <span style={{ color: '#B45309', fontWeight: 600 }}>— Val</span>
+            </div>
           </div>
-
-          {/* Filtros rápidos: Solo lo necesario para tomar la decisión */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <span style={{ fontSize: '0.74rem', color: '#736B63', marginRight: '0.2rem' }}>Filtrar por:</span>
-            <button
-              type="button"
-              onClick={() => setUrgencyFilter('CRITICO')}
-              style={{
-                padding: '0.25rem 0.6rem',
-                borderRadius: '6px',
-                border: urgencyFilter === 'CRITICO' ? '1px solid #DC2626' : '1px solid #EAE6DF',
-                backgroundColor: urgencyFilter === 'CRITICO' ? '#FEF2F2' : '#FAF8F5',
-                color: urgencyFilter === 'CRITICO' ? '#DC2626' : '#5C4033',
-                fontSize: '0.74rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Solo Críticos ({criticosCount})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setUrgencyFilter('RECOMENDADO')}
-              style={{
-                padding: '0.25rem 0.6rem',
-                borderRadius: '6px',
-                border: urgencyFilter === 'RECOMENDADO' ? '1px solid #D97706' : '1px solid #EAE6DF',
-                backgroundColor: urgencyFilter === 'RECOMENDADO' ? '#FFFBEB' : '#FAF8F5',
-                color: urgencyFilter === 'RECOMENDADO' ? '#D97706' : '#5C4033',
-                fontSize: '0.74rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Críticos + Recomendados ({criticosCount + recomendadosCount})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setUrgencyFilter('ALL')}
-              style={{
-                padding: '0.25rem 0.6rem',
-                borderRadius: '6px',
-                border: urgencyFilter === 'ALL' ? '1px solid #8B5E34' : '1px solid #EAE6DF',
-                backgroundColor: urgencyFilter === 'ALL' ? '#8B5E34' : '#FAF8F5',
-                color: urgencyFilter === 'ALL' ? '#FFFFFF' : '#5C4033',
-                fontSize: '0.74rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Ver Todos ({replenishmentAlerts.length})
-            </button>
-          </div>
+          {learningCurve.length > 1 ? (
+            <svg viewBox={`0 0 ${lw} ${lh}`} style={{ width: '100%', height: 'auto' }}>
+              {[0, 0.5, 1].map((t) => {
+                const v = maxLoss * 1.1 * t;
+                return (
+                  <g key={t}>
+                    <line x1={lpl} y1={lgy(v)} x2={lw - lpr} y2={lgy(v)} stroke="#F0ECE6" strokeWidth={1} />
+                    <text x={lpl - 6} y={lgy(v) + 3} textAnchor="end" fontSize={9.5} fill="#736B63">
+                      {v.toFixed(2)}
+                    </text>
+                  </g>
+                );
+              })}
+              <path d={trainLossPath} fill="none" stroke="#047857" strokeWidth={2} />
+              <path d={valLossPath} fill="none" stroke="#B45309" strokeWidth={2} />
+              <text x={lpl} y={lh - 8} fontSize={9} fill="#736B63">Época {learningCurve[0]?.epoch}</text>
+              <text x={lw - lpr} y={lh - 8} textAnchor="end" fontSize={9} fill="#736B63">Época {learningCurve[learningCurve.length - 1]?.epoch}</text>
+            </svg>
+          ) : (
+            <p style={{ fontSize: '0.8rem', color: '#736B63' }}>Sin curva registrada.</p>
+          )}
         </div>
 
-        {/* Tabla Limpia y Enfocada en la Decisión */}
-        <div style={{ overflowX: 'auto', border: '1px solid #EAE6DF', borderRadius: '8px' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.81rem', textAlign: 'left' }}>
+        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF', padding: '1rem' }}>
+          <h5 style={{ margin: '0 0 0.65rem', fontSize: '0.88rem', fontWeight: 700, color: '#1C1510' }}>
+            Validación Temporal vs Líneas Base (Grupo20.pdf)
+          </h5>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid #EAE6DF', color: '#736B63', textAlign: 'left' }}>
+                  <th style={{ padding: '0.45rem' }}>Modelo</th>
+                  <th style={{ padding: '0.45rem', textAlign: 'right' }}>MAE</th>
+                  <th style={{ padding: '0.45rem', textAlign: 'right' }}>RMSE</th>
+                  <th style={{ padding: '0.45rem', textAlign: 'right' }}>R²</th>
+                </tr>
+              </thead>
+              <tbody>
+                {baselineComparison.map((row) => {
+                  const isWinner = modelMetrics?.winnerModel && row.model.includes(modelMetrics.winnerModel.split(' ')[0]);
+                  return (
+                    <tr key={row.model} style={{ borderBottom: '1px solid #F5F2EC', backgroundColor: isWinner ? '#ECFDF5' : 'transparent' }}>
+                      <td style={{ padding: '0.5rem 0.45rem', fontWeight: isWinner ? 700 : 500, color: '#1C1510' }}>
+                        {row.model}
+                      </td>
+                      <td style={{ padding: '0.5rem 0.45rem', textAlign: 'right' }}>{row.mae}</td>
+                      <td style={{ padding: '0.5rem 0.45rem', textAlign: 'right' }}>{row.rmse}</td>
+                      <td style={{ padding: '0.5rem 0.45rem', textAlign: 'right' }}>{row.r2}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {modelMetrics?.winnerModel && (
+            <p style={{ margin: '0.65rem 0 0', fontSize: '0.75rem', color: '#5A524A' }}>
+              Menor error en hold-out temporal: <strong>{modelMetrics.winnerModel}</strong>.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Matriz real de reabastecimiento */}
+      <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE6DF', padding: '1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Package size={16} color="#8B5E34" />
+            <h4 style={{ margin: 0, fontSize: '0.92rem', color: '#1C1510', fontWeight: 700 }}>
+              Matriz de Reabastecimiento por Rotación Real
+            </h4>
+          </div>
+          <div style={{ display: 'flex', gap: '0.35rem' }}>
+            {(['ALL', 'CRITICO', 'RECOMENDADO'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setUrgencyFilter(f)}
+                style={{
+                  padding: '0.3rem 0.65rem',
+                  borderRadius: '6px',
+                  border: urgencyFilter === f ? '1px solid #1C1510' : '1px solid #EAE6DF',
+                  backgroundColor: urgencyFilter === f ? '#1C1510' : '#FFFFFF',
+                  color: urgencyFilter === f ? '#FFFFFF' : '#5A524A',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {f === 'ALL' ? 'Todos' : f === 'CRITICO' ? 'Críticos' : 'Críticos + Rec.'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
             <thead>
-              <tr style={{ backgroundColor: '#FAF8F5', borderBottom: '1px solid #EAE6DF', color: '#5C4033' }}>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600 }}>Prenda</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600 }}>Sucursal</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600, textAlign: 'right' }}>Stock Físico</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600, textAlign: 'right' }}>Cobertura</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600, textAlign: 'center' }}>Estado</th>
-                <th style={{ padding: '0.65rem 0.9rem', fontWeight: 600, textAlign: 'right' }}>Acción a Ejecutar</th>
+              <tr style={{ borderBottom: '1px solid #EAE6DF', color: '#736B63', textAlign: 'left' }}>
+                <th style={{ padding: '0.5rem' }}>Producto / SKU</th>
+                <th style={{ padding: '0.5rem' }}>Sucursal</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Stock</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Vendidas</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Dem./Día</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Cobertura</th>
+                <th style={{ padding: '0.5rem', textAlign: 'center' }}>Urgencia</th>
+                <th style={{ padding: '0.5rem', textAlign: 'right' }}>Reorden Sug.</th>
               </tr>
             </thead>
             <tbody>
-              {filteredAlerts.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: '#059669', fontWeight: 600 }}>
-                    Excelente: No hay artículos en estado crítico para el filtro seleccionado.
+              {filteredAlerts.map((row, idx) => (
+                <tr key={`${row.sku}-${row.sucursalNombre}-${idx}`} style={{ borderBottom: '1px solid #F5F2EC' }}>
+                  <td style={{ padding: '0.5rem' }}>
+                    <div style={{ fontWeight: 600, color: '#1C1510' }}>{row.productoNombre}</div>
+                    <div style={{ fontSize: '0.72rem', color: '#736B63' }}>{row.sku}</div>
                   </td>
-                </tr>
-              ) : (
-                filteredAlerts.map((row, idx) => {
-                  const isCrit = row.urgencia === 'CRITICO';
-                  const isRec = row.urgencia === 'RECOMENDADO';
-
-                  return (
-                    <tr
-                      key={`${row.id_producto}-${idx}`}
+                  <td style={{ padding: '0.5rem', color: '#5A524A' }}>{row.sucursalNombre}</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 600 }}>{row.stockActual}</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right' }}>{row.unidadesVendidasPeriodo ?? '—'}</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right' }}>{row.demandaDiariaEstimada}</td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right' }}>
+                    {row.diasCobertura >= 999 ? 'Sin rotación' : `${row.diasCobertura} días`}
+                  </td>
+                  <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                    <span
                       style={{
-                        borderBottom: '1px solid #F3F0EA',
-                        backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#FDFCFB',
+                        padding: '0.18rem 0.55rem',
+                        borderRadius: '999px',
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        backgroundColor:
+                          row.urgencia === 'CRITICO'
+                            ? '#FEE2E2'
+                            : row.urgencia === 'RECOMENDADO'
+                              ? '#FEF3C7'
+                              : '#ECFDF5',
+                        color:
+                          row.urgencia === 'CRITICO'
+                            ? '#991B1B'
+                            : row.urgencia === 'RECOMENDADO'
+                              ? '#92400E'
+                              : '#065F46',
                       }}
                     >
-                      <td style={{ padding: '0.65rem 0.9rem' }}>
-                        <div style={{ fontWeight: 600, color: '#1C1510' }}>{row.productoNombre}</div>
-                        <div style={{ fontSize: '0.71rem', color: '#8B5E34' }}>{row.sku}</div>
-                      </td>
-                      <td style={{ padding: '0.65rem 0.9rem', color: '#5C4033' }}>{row.sucursalNombre}</td>
-                      <td style={{ padding: '0.65rem 0.9rem', textAlign: 'right', fontWeight: 700, color: '#1C1510' }}>
-                        {row.stockActual} u.
-                      </td>
-                      <td style={{ padding: '0.65rem 0.9rem', textAlign: 'right' }}>
-                        <span style={{ fontWeight: 700, color: isCrit ? '#DC2626' : isRec ? '#D97706' : '#059669' }}>
-                          {row.diasCobertura} días
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.65rem 0.9rem', textAlign: 'center' }}>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            padding: '0.18rem 0.5rem',
-                            borderRadius: '4px',
-                            fontSize: '0.71rem',
-                            fontWeight: 700,
-                            backgroundColor: isCrit ? '#FEF2F2' : isRec ? '#FFFBEB' : '#ECFDF5',
-                            color: isCrit ? '#DC2626' : isRec ? '#D97706' : '#059669',
-                            border: `1px solid ${isCrit ? '#FECACA' : isRec ? '#FDE68A' : '#A7F3D0'}`,
-                          }}
-                        >
-                          {row.urgencia}
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.65rem 0.9rem', textAlign: 'right' }}>
-                        {row.unidadesSugeridasReorden > 0 ? (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.2rem',
-                              fontWeight: 700,
-                              color: '#92400E',
-                              backgroundColor: '#FEF3C7',
-                              padding: '0.2rem 0.5rem',
-                              borderRadius: '4px',
-                              fontSize: '0.74rem',
-                            }}
-                          >
-                            <ArrowUpRight size={13} />
-                            Pedir +{row.unidadesSugeridasReorden} u.
-                          </span>
-                        ) : (
-                          <span style={{ color: '#059669', fontSize: '0.75rem', fontWeight: 600 }}>Stock cubierto</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
+                      {row.urgencia}
+                    </span>
+                  </td>
+                  <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 700, color: row.unidadesSugeridasReorden > 0 ? '#1D4ED8' : '#736B63' }}>
+                    {row.unidadesSugeridasReorden > 0 ? `+${row.unidadesSugeridasReorden}` : '0'}
+                  </td>
+                </tr>
+              ))}
+              {filteredAlerts.length === 0 && (
+                <tr>
+                  <td colSpan={8} style={{ padding: '1rem', textAlign: 'center', color: '#736B63' }}>
+                    No hay artículos en este filtro.
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>

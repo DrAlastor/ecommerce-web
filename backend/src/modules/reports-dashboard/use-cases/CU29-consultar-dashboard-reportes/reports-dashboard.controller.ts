@@ -352,17 +352,39 @@ export class ReportsDashboardController {
   }
 
   /**
-   * Modelo Supervisado: Predicción de Demanda con Red Neuronal Artificial y Matriz de Abastecimiento
+   * Entrenamiento real bajo demanda en microservicio Python (PyTorch CPU + scikit-learn).
+   * Persiste métricas y resultados en `ml_model_run` dentro de la BD del tenant activo.
+   */
+  @Post('ai/train')
+  @FunctionRequired('Consultar dashboard y reportes', 'Edición')
+  async trainMlModels(
+    @Req() req: any,
+    @Body() body?: { branchId?: number; models?: ('DEMAND_MLP' | 'CUSTOMER_AE' | 'ANOMALY_AE')[] },
+  ) {
+    const allowed = new Set(['DEMAND_MLP', 'CUSTOMER_AE', 'ANOMALY_AE']);
+    const models = Array.isArray(body?.models)
+      ? body.models.filter((m): m is 'DEMAND_MLP' | 'CUSTOMER_AE' | 'ANOMALY_AE' => allowed.has(m))
+      : undefined;
+    const branchId = body?.branchId ? Number(body.branchId) : undefined;
+    return this.neuralAnalyticsService.trainModels({
+      branchId: branchId && Number.isFinite(branchId) ? branchId : undefined,
+      models,
+      userId: req.user?.id_usuario,
+    });
+  }
+
+  /**
+   * Modelo Supervisado: Predicción de Demanda con MLP PyTorch y Matriz de Abastecimiento Real
    */
   @Get('ai/predictions')
   @FunctionRequired('Consultar dashboard y reportes', 'Lectura')
   async getAiDemandPredictions(@Query('branchId') branchId?: string) {
     const id = branchId ? parseInt(branchId, 10) : undefined;
-    return this.neuralAnalyticsService.getDemandForecasting(id);
+    return this.neuralAnalyticsService.getDemandForecasting(id && Number.isFinite(id) ? id : undefined);
   }
 
   /**
-   * Modelo No Supervisado: Segmentación de Clientes RFM con K-Means (k=4) y Detección de Abandono
+   * Modelo No Supervisado: Autoencoder PyTorch (8->6->2->6->8) + K-Means++ en espacio latente 2D
    */
   @Get('ai/rfm-clusters')
   @FunctionRequired('Consultar dashboard y reportes', 'Lectura')
@@ -371,7 +393,16 @@ export class ReportsDashboardController {
   }
 
   /**
-   * Modelado Estocástico: Simulación de Monte Carlo (Poisson + Normal) para Escenarios de Decisión
+   * Modelo No Supervisado: Detección de Ventas Atípicas con Autoencoder PyTorch (umbral MSE p95)
+   */
+  @Get('ai/anomalies')
+  @FunctionRequired('Consultar dashboard y reportes', 'Lectura')
+  async getAiAnomalies() {
+    return this.neuralAnalyticsService.getAnomalyDetection();
+  }
+
+  /**
+   * Simulación de Monte Carlo corregida (compatibilidad API; reemplazada en UI por ANOMALY_AE)
    */
   @Get('ai/scenarios')
   @FunctionRequired('Consultar dashboard y reportes', 'Lectura')

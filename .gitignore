@@ -49,3 +49,9 @@ test_*.js
 
 # Super Admin master credentials JSON (managed in PostgreSQL SaaS.usuario_master)
 /backend/data/saas_master_users.json
+
+# Python ML microservice virtual environment and caches
+/ml-service/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

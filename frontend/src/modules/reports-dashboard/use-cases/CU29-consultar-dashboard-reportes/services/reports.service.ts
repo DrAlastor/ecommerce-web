@@ -9,9 +9,12 @@ import api from '../../../../../services/api/api';
 import type {
   AiChatResponse,
   AiReportAnalysis,
+  AnomalyDetectionResult,
   DashboardMetrics,
   DemandPredictionResult,
   InterpretedQbeResponse,
+  MlModelType,
+  MlTrainResponse,
   MonteCarloScenarioResult,
   QbeMetadata,
   QbeQueryPayload,
@@ -227,7 +230,15 @@ export const reportsService = {
   },
 
   /**
-   * CU29 — Modelo Supervisado: Red Neuronal MLP para predicción de demanda y stock crítico
+   * CU29 — Entrena las redes neuronales reales en ml-service (PyTorch CPU + scikit-learn)
+   */
+  async trainMlModels(params?: { branchId?: number; models?: MlModelType[] }): Promise<MlTrainResponse> {
+    const res = await api.post<MlTrainResponse>('/reports/ai/train', params || {}, { timeout: 90000 });
+    return res.data;
+  },
+
+  /**
+   * CU29 — Modelo Supervisado: MLP PyTorch para predicción de demanda y stock crítico real
    */
   async getDemandPredictions(branchId?: number): Promise<DemandPredictionResult> {
     const res = await api.get<DemandPredictionResult>('/reports/ai/predictions', {
@@ -237,10 +248,18 @@ export const reportsService = {
   },
 
   /**
-   * CU29 — Modelo No Supervisado: K-Means RFM para segmentación y detección de riesgo de fuga
+   * CU29 — Modelo No Supervisado: Autoencoder PyTorch + K-Means++ en espacio latente 2D
    */
   async getRfmClusters(): Promise<RfmClusterResult> {
     const res = await api.get<RfmClusterResult>('/reports/ai/rfm-clusters');
+    return res.data;
+  },
+
+  /**
+   * CU29 — Modelo No Supervisado: Detección de anomalías operativas (Autoencoder PyTorch)
+   */
+  async getAnomalyDetection(): Promise<AnomalyDetectionResult> {
+    const res = await api.get<AnomalyDetectionResult>('/reports/ai/anomalies');
     return res.data;
   },
 

@@ -51,7 +51,7 @@ export class FunctionGuard implements CanActivate {
 
     const route = request.url || '';
     const caps = tenantCapabilities();
-    if (!planAllowsFunction(requiredFunc.modulo) || (/\/reports\/ai\/(predictions|rfm-clusters|scenarios)/.test(route) && !caps.ml) || (/\/reports\/(qbe|ai\/(chat|analyze|tts|transcribe))/.test(route) && !caps.ia)) {
+    if (!planAllowsFunction(requiredFunc.modulo) || (/\/reports\/ai\/(predictions|rfm-clusters|anomalies|train|scenarios)/.test(route) && !caps.ml) || (/\/reports\/(qbe|ai\/(chat|analyze|tts|transcribe))/.test(route) && !caps.ia)) {
       throw new ForbiddenException('Esta funci?n no est? incluida en el plan de la empresa.');
     }
     const dbUser = await this.prisma.usuario.findUnique({

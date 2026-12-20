@@ -206,6 +206,17 @@ export class CompanyService {
             await tenantDbClient.query(fs.readFileSync(offlinePath, 'utf8'));
           }
 
+          // Instalar también la tabla ml_model_run para redes neuronales por tenant
+          const mlCandidates = [
+            path.resolve(process.cwd(), 'prisma', 'ml-schema.sql'),
+            path.resolve(process.cwd(), 'backend', 'prisma', 'ml-schema.sql'),
+            path.resolve(process.cwd(), '..', 'prisma', 'ml-schema.sql'),
+          ];
+          const mlPath = mlCandidates.find((p) => fs.existsSync(p));
+          if (mlPath) {
+            await tenantDbClient.query(fs.readFileSync(mlPath, 'utf8'));
+          }
+
           // Crear usuario administrador inicial para la nueva empresa
           const finalAdminEmail = (adminEmail || `admin@${tenantKey}.bo`).toLowerCase().trim();
           const finalPassword = adminPassword || 'Admin123*';
